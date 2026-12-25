@@ -23,6 +23,11 @@ const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
+/// Rect of the Start button inside the Apps island.
+pub fn start_rect(island: Rect) -> Rect {
+    rect(island.x + 5.0, island.y, SLOT, island.h).center(36.0, 32.0)
+}
+
 /// Lays things out from left to right. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
     ui: Option<&'u mut Ui<'a, 'p>>,
@@ -752,6 +757,11 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn start_button_sits_in_the_apps_island() {
+        let r = super::start_rect(smooth_core::rect(100.0, 200.0, 280.0, 40.0));
+        assert_eq!((r.x, r.y, r.w, r.h), (108.0, 204.0, 36.0, 32.0));
+    }
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");

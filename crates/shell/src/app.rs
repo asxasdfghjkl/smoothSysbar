@@ -1396,12 +1396,16 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
-            What::Windows(_) => Island::Apps,
+            What::Windows(_) | What::Start => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            s.island(island).or_else(|| s.island(Island::Pill))
+            if matches!(&what, What::Start) {
+                s.island(Island::Apps).map(crate::views::bar::start_rect)
+            } else {
+                s.island(island).or_else(|| s.island(Island::Pill))
+            }
         });
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
