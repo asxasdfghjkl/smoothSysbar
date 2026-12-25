@@ -76,17 +76,21 @@ pub enum Page {
     Profiles,
     Look,
     Bar,
-    Home,
-    Search,
-    Alerts,
     Keys,
-    Ai,
-    Feeds,
     Privacy,
     About,
+    /// Settings behind the gear of an island's own panel.
+    Home,
+    Search,
+    Ai,
+    Weather,
+    Github,
 }
 impl Page {
-    pub const ALL: [Page; 12] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    /// Categories of the settings sidebar. Island settings are opened from their island instead.
+    pub const ALL: [Page; 7] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Keys, Page::Privacy, Page::About];
+    /// Every page, also the ones reached from islands; used for rendering views.
+    pub const EVERY: [Page; 12] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Keys, Page::Ai, Page::Weather, Page::Github, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

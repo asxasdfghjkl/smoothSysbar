@@ -254,6 +254,8 @@ sections, while global services keep following the active settings. Screen assig
 
 Settings edits the screen its panel was opened on (`Ctx::monitor`, matched against `Display.id`), and the header shows that screen and the name of the profile it uses. The Bar and Home panel pages read the screen's effective `bar`/`home`, and changes go through `bar_for_mut`/`home_for_mut`: they edit the assigned profile when there is one, otherwise the current global settings, and are applied and saved at once. Bar actions from a screen (pins, hidden apps, icons, tray pins) follow the same routing. "Apply" assigns a profile to the current screen; "Overwrite" and "Save profile" take what the current screen uses.
 
+The settings sidebar keeps only global categories (General, Profiles, Appearance, Bar, Shortcuts, Privacy, About). Settings that belong to one island are reached from the gear on that island's panel, and on its row under Settings → Bar → Islands: Home (what the home page opens, notifications, calendars), Clock and status (weather), Apps (Start and search), AI limits and GitHub. The pill island is named Home.
+
 ## Tray icons
 
 `bar.tray_pins` keeps `tray::Icon::key()` values, made of the owner program and the icon's GUID or callback id, so pins

@@ -51,7 +51,10 @@ pub fn size(st: &State, bar: &Bar, ctx: Ctx) -> (f32, f32) {
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
-    let top = a.cut_top(48.0);
+    let mut top = a.cut_top(48.0);
+    let gear = top.cut_right(40.0);
+    ui.icon_button(gear.center(36.0, 36.0), g::SETTINGS, tr("Start and search"), Act::Open(What::Settings(Page::Search))).tip = Some(tr("Start and search").into());
+    top.cut_right(8.0);
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
     a.cut_top(12.0);
     if searching(st) {

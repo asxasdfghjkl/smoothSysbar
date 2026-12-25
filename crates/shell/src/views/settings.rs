@@ -21,14 +21,14 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Profiles => (g::FOLDER, tr("Profiles")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
-        Page::Home => (g::HOME, tr("Home panel")),
-        Page::Search => (g::SEARCH, tr("Start and search")),
-        Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
-        Page::Ai => (g::BOLT, tr("AI limits")),
-        Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
+        Page::Home => (g::HOME, tr("Home")),
+        Page::Search => (g::SEARCH, tr("Start and search")),
+        Page::Ai => (g::BOLT, tr("AI limits")),
+        Page::Weather => (g::SUN, tr("Weather")),
+        Page::Github => (g::CODE, "GitHub"),
     }
 }
 
@@ -152,6 +152,20 @@ impl List<'_, '_, '_> {
         self.ui.segments(r, items);
         self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
     }
+    /// An island's switch, with a gear for its own settings when it has some.
+    fn island(&mut self, title: &str, on: bool, toggle: Act, page: Option<Page>) {
+        let ctl = if page.is_some() { 86.0 } else { 44.0 };
+        let Some(q) = self.row(title, "", ctl) else { return };
+        let ui = &mut *self.ui;
+        if let Some(p) = page {
+            ui.toggle(rect(q.right() - 86.0, q.y, 44.0, q.h), on, title, toggle.clone());
+            let r = rect(q.right() - 38.0, q.cy() - 17.0, 34.0, 34.0);
+            ui.icon_button(r, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(p))).tip = Some(title.into());
+            ui.spot(rect(q.x, q.y, q.w - 90.0, q.h), title, 12.0, toggle).role = Role::Toggle(on);
+        } else {
+            ui.toggle(rect(q.right() - 44.0, q.y, 44.0, q.h), on, title, toggle);
+        }
+    }
     fn buttons(&mut self, title: &str, sub: &str, items: &[(&str, Act)]) {
         let widths: Vec<f32> = items.iter().map(|(l, _)| self.ui.p.measure(l, 13.0, 600) + 32.0).collect();
         let total = widths.iter().sum::<f32>() + 8.0 * items.len().saturating_sub(1) as f32;
@@ -226,7 +240,7 @@ fn screen_badge(number: usize, name: &str) -> String {
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
-        Island::Pill => tr("Pill"),
+        Island::Pill => tr("Home"),
         Island::Tray => tr("System tray"),
         Island::Apps => tr("Apps"),
         Island::Memory => tr("Memory"),
@@ -332,7 +346,15 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Drag islands along the bar to arrange them."));
             for i in Island::ALL.iter().copied().filter(|i| *i != Island::Apps) {
                 let on = bar.order.contains(&i);
-                l.switch(island_name(i), "", on, bar_act(&screen, move |b| if on { b.order.retain(|x| *x != i) } else { b.order.push(i) }));
+                let page = match i {
+                    Island::Pill => Some(Page::Home),
+                    Island::Status => Some(Page::Weather),
+                    Island::Ai => Some(Page::Ai),
+                    Island::Github => Some(Page::Github),
+                    _ => None,
+                };
+                let act = bar_act(&screen, move |b| if on { b.order.retain(|x| *x != i) } else { b.order.push(i) });
+                l.island(island_name(i), on, act, page);
             }
             l.section(tr("System tray"));
             let icons: Vec<usize> = st.tray.iter().enumerate().filter(|(_, t)| !t.hidden && !t.of_windows() && t.image.is_some()).map(|(i, _)| i).collect();
@@ -368,22 +390,6 @@ fn rows(l: &mut List, p: Page) {
             l.switch(tr("Calendar"), "", home.calendar, home_act(&screen, |h| h.calendar ^= true));
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks_home!(screen, home.focus_minutes, focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
-        }
-        Page::Search => {
-            l.section(tr("Search"));
-            l.pick(
-                tr("Search the web with"),
-                "",
-                picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
-            );
-            l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
-            l.section(tr("Start"));
-            l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
-            l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
-            l.section(tr("Good to know"));
-            l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
-        }
-        Page::Alerts => {
             l.section(tr("Notifications"));
             l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
             l.toggle(tr("Show in the pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
@@ -405,6 +411,34 @@ fn rows(l: &mut List, p: Page) {
                 l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
             }
             l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+            l.section(tr("Calendars"));
+            for (i, u) in cfg.feeds.calendars.iter().enumerate() {
+                l.button(
+                    &short_url(u),
+                    tr("Refreshes every half hour"),
+                    tr("Remove"),
+                    Act::Set(Rc::new(move |c| {
+                        if i < c.feeds.calendars.len() {
+                            c.feeds.calendars.remove(i);
+                        }
+                    })),
+                );
+            }
+            l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
+        }
+        Page::Search => {
+            l.section(tr("Search"));
+            l.pick(
+                tr("Search the web with"),
+                "",
+                picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
+            );
+            l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
+            l.section(tr("Start"));
+            l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
+            l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
+            l.section(tr("Good to know"));
+            l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));
@@ -490,12 +524,10 @@ fn rows(l: &mut List, p: Page) {
             );
             l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
             l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
-            let on = cfg.bar.order.contains(&Island::Ai);
-            l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
-        Page::Feeds => {
+        Page::Weather => {
             l.section(tr("Weather"));
             match &cfg.weather.town {
                 Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
@@ -507,21 +539,9 @@ fn rows(l: &mut List, p: Page) {
                 }
             }
             l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
-            l.section(tr("Calendars"));
-            for (i, u) in cfg.feeds.calendars.iter().enumerate() {
-                l.button(
-                    &short_url(u),
-                    tr("Refreshes every half hour"),
-                    tr("Remove"),
-                    Act::Set(Rc::new(move |c| {
-                        if i < c.feeds.calendars.len() {
-                            c.feeds.calendars.remove(i);
-                        }
-                    })),
-                );
-            }
-            l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
-            l.section(tr("Accounts"));
+        }
+        Page::Github => {
+            l.section("GitHub");
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
         }
         Page::Privacy => {
