@@ -30,6 +30,12 @@ impl Icon {
     pub fn of_windows(&self) -> bool {
         (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
     }
+    /// Stable identity across restarts: owner program and icon id (or GUID).
+    pub fn key(&self) -> String {
+        let exe = crate::util::process_path(owner_pid(self)).unwrap_or_default().to_lowercase();
+        let id = if self.guid != 0 { format!("{:032x}", self.guid) } else { self.uid.to_string() };
+        format!("{exe}#{id}")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

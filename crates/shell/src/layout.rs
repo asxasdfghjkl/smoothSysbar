@@ -18,7 +18,8 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 pub fn islands(st: &State, bar: &Bar, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(order.len() / 2);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    let tray = !bar::pinned_tray(st, bar).is_empty();
+    let mut items: Vec<_> = order.iter().filter(|i| **i != Island::Tray || tray).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, bar, sh, *ctx, *i).0 } }).collect();
     // The apps take what the others leave.
     let n = st.tasks.len();
     loop {
@@ -34,7 +35,7 @@ pub fn islands(st: &State, bar: &Bar, sh: &Shared, ctx: &mut Ctx, grown: Option<
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
-        i.w = bar::size(st, sh, *ctx, Island::Apps).0;
+        i.w = bar::size(st, bar, sh, *ctx, Island::Apps).0;
     }
     let mut placed = row(&items, ctx.w, GAP);
     if let Some((i, s)) = grown {
@@ -53,7 +54,7 @@ pub fn islands(st: &State, bar: &Bar, sh: &Shared, ctx: &mut Ctx, grown: Option<
         let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
-            _ if p.kind == Island::Pill => bar::size(st, sh, *ctx, Island::Pill).1,
+            _ if p.kind == Island::Pill => bar::size(st, bar, sh, *ctx, Island::Pill).1,
             _ => bar::H,
         };
         // Panels grow away from the edge.

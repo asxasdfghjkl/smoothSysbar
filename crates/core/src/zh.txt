@@ -497,3 +497,6 @@ Each screen can use the current settings or a saved profile's bar and home panel
 Current settings = 目前設定
 Screen = 螢幕
 Main screen = 主螢幕
+System tray = 系統匣
+Show on the bar = 顯示在工具列
+No icons in the background = 目前沒有背景圖示

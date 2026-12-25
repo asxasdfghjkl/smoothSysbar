@@ -2,6 +2,7 @@
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
@@ -12,7 +13,13 @@ const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
 
 fn tray(st: &State) -> Vec<usize> {
-    st.tray.iter().enumerate().filter(|(_, i)| !i.hidden && !i.of_windows() && i.image.is_some()).map(|(i, _)| i).collect()
+    let on_bar = st.cfg.bar.order.contains(&Island::Tray);
+    st.tray
+        .iter()
+        .enumerate()
+        .filter(|(i, t)| !t.hidden && !t.of_windows() && t.image.is_some() && !(on_bar && (st.cfg.bar.tray_pins.is_empty() || st.tray_keys.get(*i).is_some_and(|k| st.cfg.bar.tray_pins.contains(k)))))
+        .map(|(i, _)| i)
+        .collect()
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor).or(st.screens.first())
@@ -178,7 +185,24 @@ fn main(ui: &mut Ui, mut a: Rect) {
     a.cut_top(4.0);
     let icons = tray(st);
     if !icons.is_empty() {
-        ui.text(tr("In the background"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+        let keys: Vec<String> = icons.iter().filter_map(|i| st.tray_keys.get(*i).filter(|k| !k.is_empty()).cloned()).collect();
+        let act = Act::Set(Rc::new(move |c| {
+            if !c.bar.order.contains(&Island::Tray) {
+                let at = c.bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(c.bar.order.len());
+                c.bar.order.insert(at, Island::Tray);
+                c.bar.tray_pins.clear();
+            } else if !c.bar.tray_pins.is_empty() {
+                for k in &keys {
+                    if !c.bar.tray_pins.contains(k) {
+                        c.bar.tray_pins.push(k.clone());
+                    }
+                }
+            }
+        }));
+        let mut head = a.cut_top(28.0);
+        let s = ui.icon_button(head.cut_right(30.0).center(26.0, 26.0), g::PIN, tr("Show on the bar"), act);
+        s.tip = Some(tr("Show on the bar").into());
+        ui.text(tr("In the background"), head.inset(4.0, 0.0), 12.5, 600, c.dim);
         for row in icons.chunks(TRAY_COLS) {
             for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
                 let t = &st.tray[*i];

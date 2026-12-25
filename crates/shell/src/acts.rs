@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -318,6 +319,36 @@ impl App {
                 self.tray_icon(i, at, if again { tray::Click::Double } else { tray::Click::Left });
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
+            Act::TrayPin(key, on) => {
+                let keys: Vec<String> = self
+                    .st
+                    .tray
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| !t.hidden && !t.of_windows() && t.image.is_some())
+                    .filter_map(|(i, _)| self.st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned())
+                    .collect();
+                self.set(move |c| {
+                    if on {
+                        if !c.bar.tray_pins.contains(&key) {
+                            c.bar.tray_pins.push(key.clone());
+                        }
+                        if !c.bar.order.contains(&Island::Tray) {
+                            let at = c.bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(c.bar.order.len());
+                            c.bar.order.insert(at, Island::Tray);
+                        }
+                    } else {
+                        if c.bar.tray_pins.is_empty() {
+                            c.bar.tray_pins = keys.iter().filter(|k| **k != key).cloned().collect();
+                        } else {
+                            c.bar.tray_pins.retain(|k| k != &key);
+                        }
+                        if c.bar.tray_pins.is_empty() {
+                            c.bar.order.retain(|i| *i != Island::Tray);
+                        }
+                    }
+                })
+            }
 
             Act::Wallpaper(p) => util::thread("set wallpaper", move || {
                 wallpaper::set(&p);

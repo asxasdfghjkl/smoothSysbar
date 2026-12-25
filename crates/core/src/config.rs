@@ -86,6 +86,7 @@ impl Engine {
 pub enum Island {
     Status,
     Pill,
+    Tray,
     Apps,
     Memory,
     Cpu,
@@ -99,7 +100,7 @@ pub enum Island {
 
 impl Island {
     pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper];
+        &[Island::Status, Island::Pill, Island::Tray, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper];
     /// Kept in the layout while present: tight space drops the widgets before these.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -173,6 +174,8 @@ pub struct Bar {
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
+    /// Keys of tray icons shown directly on the bar's System tray island.
+    pub tray_pins: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -313,6 +316,7 @@ impl Default for Bar {
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,
+            tray_pins: vec![],
         }
     }
 }
@@ -493,6 +497,12 @@ fn repair_bar(bar: &mut Bar) {
     if !bar.order.contains(&Island::Apps) {
         bar.order.push(Island::Apps);
     }
+    // Pinned tray icons only make sense while the System tray island is on the bar.
+    if !bar.order.contains(&Island::Tray) {
+        bar.tray_pins.clear();
+    }
+    let mut seen = std::collections::HashSet::new();
+    bar.tray_pins.retain(|k| !k.is_empty() && seen.insert(k.clone()));
 }
 fn repair_home(home: &mut Home) {
     home.focus_minutes = home.focus_minutes.clamp(1, 240);
@@ -532,6 +542,17 @@ mod tests {
         assert!(!c.overwrite_profile("Missing"));
         assert!(c.remove_profile("Work"));
         assert_eq!(c.bar_for("\\\\.\\DISPLAY1").edge, Edge::Bottom);
+    }
+    #[test]
+    fn tray_pins_belong_to_the_tray_island() {
+        let mut c = Config::default();
+        c.bar.order.push(Island::Tray);
+        c.bar.tray_pins = vec!["a".into(), "a".into(), "".into()];
+        c.repair();
+        assert_eq!(c.bar.tray_pins, vec!["a"]);
+        c.bar.order.retain(|i| *i != Island::Tray);
+        c.repair();
+        assert!(c.bar.tray_pins.is_empty());
     }
     #[test]
     fn one_bad_value_costs_one_value() {

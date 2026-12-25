@@ -187,6 +187,7 @@ pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
         Island::Pill => tr("Pill"),
+        Island::Tray => tr("System tray"),
         Island::Apps => tr("Apps"),
         Island::Memory => tr("Memory"),
         Island::Cpu => tr("Processor"),
@@ -286,6 +287,18 @@ fn rows(l: &mut List, p: Page) {
             for i in Island::ALL.iter().copied().filter(|i| *i != Island::Apps) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+            }
+            l.section(tr("System tray"));
+            let icons: Vec<usize> = st.tray.iter().enumerate().filter(|(_, t)| !t.hidden && !t.of_windows() && t.image.is_some()).map(|(i, _)| i).collect();
+            if icons.is_empty() {
+                l.note(tr("No icons in the background"));
+            }
+            for i in icons {
+                let Some(key) = st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned() else { continue };
+                let t = &st.tray[i];
+                let label = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
+                let on = cfg.bar.order.contains(&Island::Tray) && (cfg.bar.tray_pins.is_empty() || cfg.bar.tray_pins.contains(&key));
+                l.switch(&label, tr("Show on the bar"), on, Act::TrayPin(key, !on));
             }
             l.section(tr("Apps"));
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);

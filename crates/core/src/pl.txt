@@ -497,3 +497,6 @@ Each screen can use the current settings or a saved profile's bar and home panel
 Current settings = Bieżące ustawienia
 Screen = Ekran
 Main screen = Główny ekran
+System tray = Zasobnik systemowy
+Show on the bar = Pokaż na pasku
+No icons in the background = Brak ikon w tle

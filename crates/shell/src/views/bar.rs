@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, Island};
+use smooth_core::config::{Ai, Bar, Count, Detail, Island};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
@@ -55,10 +55,20 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     }
 }
 
-pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
+/// Tray icons pinned to the bar's System tray island. With no pins, all show there.
+pub fn pinned_tray(st: &State, bar: &Bar) -> Vec<usize> {
+    st.tray
+        .iter()
+        .enumerate()
+        .filter(|(i, t)| !t.hidden && !t.of_windows() && t.image.is_some() && (bar.tray_pins.is_empty() || st.tray_keys.get(*i).is_some_and(|k| bar.tray_pins.contains(k))))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+pub fn size(st: &State, bar: &Bar, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     let h = if i == Island::Pill { pill_height(st) } else { H };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
-    island(&mut f, st, ctx, i);
+    island(&mut f, st, bar, ctx, i);
     (f.x.ceil(), h)
 }
 fn pill_height(st: &State) -> f32 {
@@ -68,7 +78,7 @@ fn pill_height(st: &State) -> f32 {
     }
 }
 pub fn draw(ui: &mut Ui, i: Island) {
-    let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
+    let (st, ctx, c, h, bar) = (ui.st, ui.ctx, ui.c, ui.p.area().h, ui.bar);
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
@@ -79,7 +89,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, bar, ctx, i);
 }
 
 /// What an island says, in words.
@@ -133,7 +143,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
-        Island::Status | Island::Apps => None,
+        Island::Status | Island::Apps | Island::Tray => None,
     }
 }
 
@@ -228,7 +238,7 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
-fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
@@ -396,6 +406,21 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
             f.gap(5.0);
             return;
+        }
+        Island::Tray => {
+            for i in pinned_tray(st, bar) {
+                let t = &st.tray[i];
+                let tip = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
+                f.gap(4.0);
+                f.add(26.0, |ui, r| {
+                    let q = r.center(22.0, 22.0);
+                    let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
+                    s.alt = Act::TrayMenu(i);
+                    s.tip = Some(tip.clone());
+                    ui.picture(&IconRef::File(format!("tray:{i}")), q);
+                });
+                f.gap(2.0);
+            }
         }
         _ => {}
     }

@@ -254,6 +254,13 @@ panel, while language, notifications, accounts, feeds and AI sources stay global
 sections, while global services keep following the active settings. Screen assignments use the monitor's device name
 (`Monitor::key()`), because `HMONITOR` handles change between runs.
 
+## Tray icons
+
+`bar.tray_pins` keeps `tray::Icon::key()` values, made of the owner program and the icon's GUID or callback id, so pins
+survive restarts. `Island::Tray` paints those icons directly on the bar; while the island is on and no pins are saved, all
+icons from "In the background" show there. Pinned icons are left out of Quick settings' "In the background" list, and
+switching off the System tray island clears its pins. Individual switches in Settings → Bar move icons between the two.
+
 ## Files
 
 In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):

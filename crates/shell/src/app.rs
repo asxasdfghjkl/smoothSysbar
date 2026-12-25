@@ -1145,6 +1145,7 @@ impl App {
             tray::stop();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
+            self.st.tray_keys.clear();
         }
         self.reserve();
     }
@@ -1603,6 +1604,7 @@ impl App {
     fn tray(&mut self, e: tray::Event) {
         match e {
             tray::Event::Icons(v) => {
+                let keys = v.iter().map(|t| t.key()).collect();
                 let mut icons = self.st.icons.borrow_mut();
                 icons.retain(|k, _| !k.starts_with("tray:"));
                 for (i, t) in v.iter().enumerate() {
@@ -1611,6 +1613,7 @@ impl App {
                 }
                 drop(icons);
                 self.st.tray = v;
+                self.st.tray_keys = keys;
                 self.dirty |= topic::TRAY;
             }
             tray::Event::Balloon { hwnd, title, body } => {

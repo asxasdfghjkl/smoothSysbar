@@ -75,6 +75,7 @@ pub fn topics(w: &What) -> u32 {
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
@@ -121,7 +122,7 @@ pub fn key(st: &State, w: &What) -> String {
 /// Size in units of the interface, before scaling.
 pub fn size(st: &State, bar: &Bar, home: &Home, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
-        What::Island(i) => bar::size(st, sh, ctx, *i),
+        What::Island(i) => bar::size(st, bar, sh, ctx, *i),
         What::Home => home::size(st, home, ctx),
         What::Start => start::size(st, bar, ctx),
         What::Code => bar::CODE_SIZE,

@@ -205,6 +205,7 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
+    TrayPin(String, bool),
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
@@ -395,6 +396,8 @@ pub struct State {
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
+    /// Stable keys of `tray` in the same order.
+    pub tray_keys: Vec<String>,
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
@@ -478,6 +481,7 @@ impl State {
             shot: None,
             volume_until: None,
             tray: vec![],
+            tray_keys: vec![],
             weather: None,
             towns: vec![],
             events: vec![],
