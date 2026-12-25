@@ -440,7 +440,8 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        let stats =
+            widget.is_some_and(|i| measured(&i)) || bar && (self.st.cfg.bar.order.iter().any(&measured) || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).order.iter().any(&measured)));
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -598,7 +599,8 @@ impl App {
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+                let ai_on_bar = self.st.cfg.bar.order.contains(&Island::Ai) || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).order.contains(&Island::Ai));
+                self.after(Tick::Limits, if ai_on_bar { 60_000 } else { 600_000 });
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -1063,8 +1065,10 @@ impl App {
     }
     fn build(&mut self) -> Result<()> {
         self.screens.clear();
-        for m in self.monitors() {
-            self.screens.push(Overlay::new(&self.gfx, &self.st, &m)?);
+        let monitors = self.monitors();
+        self.st.displays = monitors.iter().enumerate().map(|(n, m)| Display { key: m.key(), number: n + 1, primary: m.primary }).collect();
+        for m in &monitors {
+            self.screens.push(Overlay::new(&self.gfx, &self.st, m)?);
         }
         for s in &self.screens {
             crate::drop::accept(s.input);
@@ -1146,10 +1150,14 @@ impl App {
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
-        let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        let follows = self.st.cfg.bar.hide == Hide::Covered || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).hide == Hide::Covered);
+        wins::FOLLOW.store(follows, Relaxed);
+        let base = self.st.cfg.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
+            let on = base && {
+                let bar = s.bar_for(&self.st);
+                bar.reserve_space && bar.hide == Hide::Never
+            };
             s.reserve(&self.st, on);
         }
     }
@@ -1222,8 +1230,9 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
+            let hide = s.bar_for(&self.st).hide;
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
-            if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
+            if hide == Hide::Covered && self.st.wins.iter().any(reaches) {
                 self.reached.push(s.m.id);
             }
             // What is in front on that screen decides, not only what has the keyboard.
@@ -1269,8 +1278,9 @@ impl App {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id);
             self.screens[n].keep_off(&self.st, full);
+            let hide = self.st.cfg.bar_for(&self.screens[n].key).hide;
             let s = &self.screens[n];
-            let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
+            let away = full || hide == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
             if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
@@ -1321,7 +1331,7 @@ impl App {
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
+        (util::monitor_at(x, y) == s.m.id).then_some(if s.bar_for(&self.st).edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {
@@ -1472,6 +1482,7 @@ impl App {
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.st.drafts.insert(Field::Profile, TextBox::default());
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
             }

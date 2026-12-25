@@ -267,9 +267,9 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
-            layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
+            layout::islands(&st, &st.cfg.bar, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
         } else {
-            let s = views::size(&st, sh, ctx, &list[0]);
+            let s = views::size(&st, &st.cfg.bar, &st.cfg.home, sh, ctx, &list[0]);
             vec![(list[0].clone(), rect(0.0, 0.0, s.0, s.1))]
         };
         for (what, r) in parts {
@@ -285,13 +285,13 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 let (w, h) = ((r.w * scale).ceil() as u32, (r.h * scale).ceil() as u32);
                 let bgra = gfx.offscreen(w, h, scale, |p| {
                     p.inner(rect(0.0, 0.0, r.w, r.h), |p| {
-                        let mut ui = Ui::new(p, &st, ctx);
+                        let mut ui = Ui::new(p, &st, ctx, &st.cfg.bar, &st.cfg.home);
                         views::draw(&mut ui, &what);
                         out = ui.out;
                     });
                     if let Some((a, h)) = out.body {
                         p.clip(a);
-                        p.inner(rect(a.x, a.y, a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx), &what));
+                        p.inner(rect(a.x, a.y, a.w, h), |p| views::body(&mut Ui::new(p, &st, ctx, &st.cfg.bar, &st.cfg.home), &what));
                         p.unclip();
                     }
                 })?;
@@ -358,7 +358,7 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
 pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     let mut out = Out::default();
     p.inner(r, |p| {
-        let mut ui = Ui::new(p, st, ctx);
+        let mut ui = Ui::new(p, st, ctx, &st.cfg.bar, &st.cfg.home);
         views::draw(&mut ui, w);
         out = ui.out;
         if let Some((r, q)) = out.ring {
@@ -385,7 +385,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         if let Some((r, h)) = out.body {
             p.clip(r);
             p.inner(rect(r.x, r.y, r.w, h), |p| {
-                let mut ui = Ui::new(p, st, ctx);
+                let mut ui = Ui::new(p, st, ctx, &st.cfg.bar, &st.cfg.home);
                 views::body(&mut ui, w);
                 let o = ui.out;
                 if let Some((r, q)) = o.ring {
@@ -406,7 +406,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     let (w, h) = match list.first() {
         None => (1920.0, 130.0),
         Some(x) => {
-            let s = views::size(st, sh, ctx, x);
+            let s = views::size(st, &st.cfg.bar, &st.cfg.home, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)
         }
     };
@@ -418,7 +418,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
         match list.first() {
             None => {
-                let all = layout::islands(st, sh, &mut ctx, None);
+                let all = layout::islands(st, &st.cfg.bar, sh, &mut ctx, None);
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
@@ -448,6 +448,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();
+    st.displays = vec![Display { key: "\\\\.\\DISPLAY1".into(), number: 1, primary: true }];
+    st.cfg.save_profile("Work");
+    st.cfg.assign_profile("\\\\.\\DISPLAY1", Some("Work"));
     let picture = match wall {
         Some(f) => os::image::load(f, if accent.is_some() { 4096 } else { 480 }).ok(),
         None => None,

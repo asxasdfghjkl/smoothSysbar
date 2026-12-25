@@ -73,6 +73,7 @@ pub enum Menu {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     General,
+    Profiles,
     Look,
     Bar,
     Home,
@@ -85,7 +86,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,6 +114,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// Name for saving the current bar and home panel as a profile.
+    Profile,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,7 +165,7 @@ pub enum Act {
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),
-    Focus,
+    Focus(i64),
     TimerPause,
     TimerStop,
     Tab(Tab),
@@ -214,6 +217,10 @@ pub enum Act {
     /// Ask for a new version now.
     LookForUpdate,
     Update,
+    ApplyProfile(String),
+    DeleteProfile(String),
+    /// Monitor key, and the profile name; `None` for the current settings.
+    AssignProfile(String, Option<String>),
     ColorPicker,
     Quit,
     RestartExplorer,
@@ -303,6 +310,14 @@ pub struct Code {
     pub from: String,
     pub copied: bool,
     pub until: Instant,
+}
+
+/// A screen shown in settings, with a key that survives a restart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Display {
+    pub key: String,
+    pub number: usize,
+    pub primary: bool,
 }
 
 /// A screenshot the pill has on offer.
@@ -412,6 +427,7 @@ pub struct State {
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
     pub monitor: isize,
+    pub displays: Vec<Display>,
     pub claude_ready: bool,
     pub autostart: bool,
 }
@@ -489,6 +505,7 @@ impl State {
             wifi_ask: None,
             switch: vec![],
             monitor: 0,
+            displays: vec![],
             claude_ready: false,
             autostart: false,
         }

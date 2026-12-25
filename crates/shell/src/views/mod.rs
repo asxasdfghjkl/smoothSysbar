@@ -14,6 +14,7 @@ pub mod widgets;
 use crate::state::*;
 use crate::ui::{Ctx, Ui};
 use smooth_compose::painter::Shared;
+use smooth_core::config::{Bar, Home};
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
 pub mod topic {
@@ -118,11 +119,11 @@ pub fn key(st: &State, w: &What) -> String {
 }
 
 /// Size in units of the interface, before scaling.
-pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
+pub fn size(st: &State, bar: &Bar, home: &Home, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
-        What::Home => home::size(st, ctx),
-        What::Start => start::size(st, ctx),
+        What::Home => home::size(st, home, ctx),
+        What::Start => start::size(st, bar, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),

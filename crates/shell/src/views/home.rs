@@ -3,6 +3,7 @@ use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
+use smooth_core::config::Home;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::stash::StashKind;
@@ -12,13 +13,12 @@ const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
 
-fn tabs(st: &State) -> Vec<Tab> {
-    let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+fn tabs(home: &Home) -> Vec<Tab> {
+    [(home.stash, Tab::Stash), (home.todo, Tab::Todo), (home.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
-fn tab(st: &State) -> Option<Tab> {
-    let t = tabs(st);
+fn tab(st: &State, home: &Home) -> Option<Tab> {
+    let t = tabs(home);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
 fn weeks(st: &State) -> usize {
@@ -38,8 +38,8 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let h = &st.cfg.home;
+pub fn size(st: &State, home: &Home, ctx: Ctx) -> (f32, f32) {
+    let h = home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
         y += 116.0 + 10.0;
@@ -47,7 +47,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if h.timer {
         y += 52.0 + 10.0;
     }
-    if tab(st).is_some() {
+    if tab(st, home).is_some() {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
     if h.calendar {
@@ -58,7 +58,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let h = &st.cfg.home;
+    let h = ui.home;
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
@@ -86,8 +86,8 @@ pub fn draw(ui: &mut Ui) {
         timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
     }
-    if let Some(on) = tab(st) {
-        let items: Vec<_> = tabs(st)
+    if let Some(on) = tab(st, ui.home) {
+        let items: Vec<_> = tabs(ui.home)
             .into_iter()
             .map(|t| {
                 let (name, n) = match t {
@@ -202,8 +202,8 @@ fn timer(ui: &mut Ui, r: Rect) {
         return;
     }
     let focus = a.cut_right(118.0);
-    let m = st.cfg.home.focus_minutes;
-    ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus);
+    let m = ui.home.focus_minutes;
+    ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus(m * 60));
     a.cut_right(8.0);
     for n in [15, 5] {
         ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} min"), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} min", tr("Timer"));
@@ -241,7 +241,7 @@ pub fn ago(st: &State, utc: i64) -> String {
 
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let Some(t) = tab(st) else { return };
+    let Some(t) = tab(st, ui.home) else { return };
     let mut a = ui.p.area();
     let h = row_height(t);
     match t {

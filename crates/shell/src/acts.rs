@@ -73,7 +73,7 @@ impl App {
                 self.set(|c| c.bar.pins = Some(v));
             }
             Act::StartPin(id, on) => {
-                let mut v = crate::views::start::pinned(&self.st);
+                let mut v = crate::views::start::pinned(&self.st, &self.st.cfg.bar);
                 v.retain(|p| *p != id);
                 if on {
                     v.push(id);
@@ -137,7 +137,7 @@ impl App {
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(s, false),
-            Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
+            Act::Focus(secs) => self.timer(secs, true),
             Act::TimerPause => {
                 if let Some(t) = &mut self.st.timer {
                     match t.paused.take() {
@@ -355,6 +355,36 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => self.set(|c| f(c)),
+            Act::ApplyProfile(name) => {
+                let p = self.st.cfg.profiles.items.get(&name).cloned();
+                if let Some(p) = p {
+                    self.set(move |c| {
+                        c.bar = p.bar;
+                        c.home = p.home;
+                    });
+                }
+            }
+            Act::DeleteProfile(name) => {
+                let had = self.st.cfg.profiles.items.contains_key(&name);
+                self.set(|c| {
+                    c.remove_profile(&name);
+                });
+                if had {
+                    self.profiles_changed();
+                }
+            }
+            Act::AssignProfile(key, profile) => {
+                let changed = match &profile {
+                    Some(n) => self.st.cfg.profiles.items.contains_key(n) && self.st.cfg.profiles.screens.get(&key) != Some(n),
+                    None => self.st.cfg.profiles.screens.contains_key(&key),
+                };
+                if changed {
+                    self.set(|c| {
+                        c.assign_profile(&key, profile.as_deref());
+                    });
+                    self.profiles_changed();
+                }
+            }
             Act::Autostart(on) => {
                 if let Err(e) = crate::install::set_autostart(on) {
                     self.say(tr("That did not work"), &e.message());
@@ -489,6 +519,17 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips => {}
+            Field::Profile => {
+                if !text.is_empty() {
+                    clear(self);
+                    self.set_field(None);
+                    let name = text.clone();
+                    self.set(|c| {
+                        c.save_profile(&name);
+                    });
+                    self.profiles_changed();
+                }
+            }
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 let Some(e) = quickadd::parse(&text, today) else { return };
@@ -563,6 +604,14 @@ impl App {
                 }
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),
+        }
+    }
+    /// Rebuild the screens after a profile or screen assignment changed.
+    fn profiles_changed(&mut self) {
+        let open = self.shown.panel.clone();
+        self.start_over();
+        if let Some(p) = open {
+            self.open(p.what, Some(p.monitor), None);
         }
     }
     /// Fields that hold a setting take effect when they are left.

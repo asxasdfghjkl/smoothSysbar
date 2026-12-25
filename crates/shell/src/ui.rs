@@ -3,6 +3,7 @@
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
+use smooth_core::config::{Bar, Home};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -173,6 +174,9 @@ pub struct Out {
 pub struct Ui<'a, 'p> {
     pub p: &'a mut Painter<'p>,
     pub st: &'a State,
+    /// The bar and home panel for the screen being painted.
+    pub bar: &'a Bar,
+    pub home: &'a Home,
     pub c: Palette,
     pub out: Out,
     pub ctx: Ctx,
@@ -196,8 +200,8 @@ pub enum Kind {
 }
 
 impl<'a, 'p> Ui<'a, 'p> {
-    pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
-        Ui { p, st, c: st.pal, out: Out::default(), ctx }
+    pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx, bar: &'a Bar, home: &'a Home) -> Self {
+        Ui { p, st, bar, home, c: st.pal, out: Out::default(), ctx }
     }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }

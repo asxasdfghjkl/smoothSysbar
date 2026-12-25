@@ -173,6 +173,16 @@ pub struct Monitor {
     pub scale: f32,
     pub primary: bool,
 }
+impl Monitor {
+    /// Saveable name of the screen; device names stay the same between runs.
+    pub fn key(&self) -> String {
+        if self.name.is_empty() {
+            format!("display:{},{}", self.x, self.y)
+        } else {
+            self.name.clone()
+        }
+    }
+}
 pub fn monitors() -> Vec<Monitor> {
     unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, l: LPARAM) -> BOOL {
         unsafe {

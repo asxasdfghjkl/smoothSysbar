@@ -560,9 +560,15 @@ impl App {
     fn drop_app(&mut self, n: usize, _id: &str) {
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
-        let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
-        if pins != self.st.pins() {
-            self.set(|c| c.bar.pins = Some(pins));
+        let key = self.screens[n].key.clone();
+        let pins: Vec<String> = {
+            let bar = self.screens[n].bar_for(&self.st);
+            let pinned = bar.pins.as_deref().unwrap_or(&self.st.taskbar_pins);
+            self.st.order.iter().filter(|o| pinned.contains(o)).cloned().collect()
+        };
+        let current = self.screens[n].bar_for(&self.st).pins.as_deref().unwrap_or(&self.st.taskbar_pins).to_vec();
+        if pins != current {
+            self.set(|c| c.bar_for_mut(&key).pins = Some(pins));
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
@@ -570,12 +576,13 @@ impl App {
         self.dirty |= topic::VIEW;
         // The first island to the right of the pointer comes after it.
         let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
-        let mut order = self.st.cfg.bar.order.clone();
+        let key = self.screens[n].key.clone();
+        let mut order = self.screens[n].bar_for(&self.st).order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
         order.insert(at, i);
-        if order != self.st.cfg.bar.order {
-            self.set(|c| c.bar.order = order);
+        if order != self.screens[n].bar_for(&self.st).order {
+            self.set(|c| c.bar_for_mut(&key).order = order);
         }
     }
 
@@ -1093,7 +1100,7 @@ impl App {
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].point(x, y);
                 let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
-                if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
+                if on_pill && self.shown.panel.is_none() && self.screens[n].home_for(&self.st).stash {
                     (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
                     if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
                         self.open_soft(What::Home, m, r);

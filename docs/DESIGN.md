@@ -246,6 +246,14 @@ So two things have to stay as they are, because older versions rely on them: the
 GitHub answers “not found” for a repository that is not public. In that case Smooth asks `gh`, GitHub's own command line tool, if it is installed;
 it signs in by itself, and Smooth never sees a token.
 
+## Profiles
+
+`config.toml` keeps named profiles in `[profiles]`. A profile is a snapshot of the `bar` and `home` sections only:
+applying it changes the current bar and home panel, while language, notifications, accounts, feeds and AI sources stay
+global. A monitor can be assigned a profile; its `Overlay` then paints and lays out with that profile's `bar` and `home`
+sections, while global services keep following the active settings. Screen assignments use the monitor's device name
+(`Monitor::key()`), because `HMONITOR` handles change between runs.
+
 ## Files
 
 In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):

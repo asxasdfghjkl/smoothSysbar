@@ -18,6 +18,7 @@ const NAV: f32 = 216.0;
 fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
+        Page::Profiles => (g::FOLDER, tr("Profiles")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Home => (g::HOME, tr("Home panel")),
@@ -130,6 +131,26 @@ impl List<'_, '_, '_> {
         // Whoever cannot see the row hears which one it is.
         self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
     }
+    fn pick_acts(&mut self, title: &str, sub: &str, items: &[(String, bool, Act)]) {
+        let w = items.iter().map(|(l, _, _)| self.ui.p.measure(l, 12.5, 600)).fold(0.0, f32::max) + 26.0;
+        let w = (w * items.len() as f32).min((self.a.w - 32.0) * 0.62);
+        let Some(q) = self.row(title, sub, w) else { return };
+        let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
+        let from = self.ui.out.spots.len();
+        self.ui.segments(r, items);
+        self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
+    }
+    fn buttons(&mut self, title: &str, sub: &str, items: &[(&str, Act)]) {
+        let widths: Vec<f32> = items.iter().map(|(l, _)| self.ui.p.measure(l, 13.0, 600) + 32.0).collect();
+        let total = widths.iter().sum::<f32>() + 8.0 * items.len().saturating_sub(1) as f32;
+        let Some(q) = self.row(title, sub, total) else { return };
+        let mut x = q.right();
+        for ((label, act), w) in items.iter().zip(widths).rev() {
+            x -= w;
+            self.ui.button(rect(x, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, (*act).clone());
+            x -= 8.0;
+        }
+    }
     fn button(&mut self, title: &str, sub: &str, label: &str, act: Act) {
         let w = self.ui.p.measure(label, 13.0, 600) + 32.0;
         if let Some(q) = self.row(title, sub, w) {
@@ -193,6 +214,35 @@ fn rows(l: &mut List, p: Page) {
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
             l.toggle(tr("Step aside for games"), tr("Hides everything and lets go of the keyboard while a game is full screen"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
+        }
+        Page::Profiles => {
+            l.section(tr("Save current settings"));
+            l.field(tr("Profile name"), "", Field::Profile, tr("Profile name"));
+            l.note(tr("Saves the bar and home panel as a profile. A profile with the same name is replaced."));
+            l.button(tr("Save profile"), "", tr("Save"), Act::Submit(Field::Profile));
+            l.section(tr("Saved profiles"));
+            if cfg.profiles.items.is_empty() {
+                l.note(tr("No saved profiles yet"));
+            }
+            for (name, p) in &cfg.profiles.items {
+                let edge = match p.bar.edge {
+                    Edge::Bottom => tr("Bottom"),
+                    Edge::Top => tr("Top"),
+                };
+                let sub = format!("{} · {}", edge, plural(p.bar.order.len() as u64, "island", "islands", ["wyspa", "wyspy", "wysp"], "個島嶼"));
+                l.buttons(name, &sub, &[(tr("Apply"), Act::ApplyProfile(name.clone())), (tr("Delete"), Act::DeleteProfile(name.clone()))]);
+            }
+            l.section(tr("Per-screen profiles"));
+            l.note(tr("Each screen can use the current settings or a saved profile's bar and home panel."));
+            for d in &st.displays {
+                let title = format!("{} {}{}", tr("Screen"), d.number, if d.primary { format!(" · {}", tr("Main screen")) } else { String::new() });
+                let assigned = cfg.profiles.screens.get(&d.key);
+                let mut items = vec![(tr("Current settings").to_string(), assigned.is_none(), Act::AssignProfile(d.key.clone(), None))];
+                for name in cfg.profiles.items.keys() {
+                    items.push((name.clone(), assigned == Some(name), Act::AssignProfile(d.key.clone(), Some(name.clone()))));
+                }
+                l.pick_acts(&title, "", &items);
+            }
         }
         Page::Look => {
             l.section(tr("Glass"));
@@ -329,7 +379,8 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Where the numbers come from"));
             match st.found.t3 {
                 Some(n) => {
-                    let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "個有額度的帳號"));
+                    let sub =
+                        format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "個有額度的帳號"));
                     l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
                 }
                 None => {

@@ -119,6 +119,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub profiles: Profiles,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -245,6 +246,23 @@ pub struct Ai {
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
+}
+
+/// A named snapshot of the bar and the home panel.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    pub bar: Bar,
+    pub home: Home,
+}
+
+/// Saved profiles, and which one each monitor uses.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profiles {
+    pub items: BTreeMap<String, Profile>,
+    /// Monitor device name -> profile name. Missing means the current settings.
+    pub screens: BTreeMap<String, String>,
 }
 
 impl Default for General {
@@ -374,24 +392,26 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            profiles: section(&t, "profiles"),
         };
         c.repair();
         c
     }
     pub fn repair(&mut self) {
-        let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
-            if !self.bar.order.contains(&must) {
-                self.bar.order.insert(at.min(self.bar.order.len()), must);
-            }
-        }
+        repair_bar(&mut self.bar);
+        repair_home(&mut self.home);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         if !self.look.accent.is_empty() && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
-        self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        let Profiles { items, screens } = &mut self.profiles;
+        items.retain(|name, _| !name.trim().is_empty());
+        screens.retain(|_, name| items.contains_key(name));
+        for p in items.values_mut() {
+            repair_bar(&mut p.bar);
+            repair_home(&mut p.home);
+        }
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -405,6 +425,70 @@ impl Config {
         let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
         crate::store::write_atomic(path, text.as_bytes())
     }
+    /// The bar for a monitor: its assigned profile, or the current settings.
+    pub fn bar_for<'a>(&'a self, monitor: &str) -> &'a Bar {
+        self.profiles.screens.get(monitor).and_then(|n| self.profiles.items.get(n)).map_or(&self.bar, |p| &p.bar)
+    }
+    /// The home panel for a monitor: its assigned profile, or the current settings.
+    pub fn home_for<'a>(&'a self, monitor: &str) -> &'a Home {
+        self.profiles.screens.get(monitor).and_then(|n| self.profiles.items.get(n)).map_or(&self.home, |p| &p.home)
+    }
+    /// The bar settings to change for a monitor, editing its assigned profile when it has one.
+    pub fn bar_for_mut<'a>(&'a mut self, monitor: &str) -> &'a mut Bar {
+        if let Some(name) = self.profiles.screens.get(monitor).cloned() {
+            if self.profiles.items.contains_key(&name) {
+                return &mut self.profiles.items.get_mut(&name).unwrap().bar;
+            }
+        }
+        &mut self.bar
+    }
+    /// Save the current bar and home panel under `name`; an existing profile is replaced.
+    pub fn save_profile(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        let profile = Profile { bar: self.bar.clone(), home: self.home.clone() };
+        self.profiles.items.insert(name.to_string(), profile);
+        true
+    }
+    /// Apply a saved profile's bar and home panel to the current settings.
+    pub fn apply_profile(&mut self, name: &str) -> bool {
+        let Some(p) = self.profiles.items.get(name).cloned() else { return false };
+        self.bar = p.bar;
+        self.home = p.home;
+        true
+    }
+    /// Forget a profile, including every screen that was using it.
+    pub fn remove_profile(&mut self, name: &str) -> bool {
+        let gone = self.profiles.items.remove(name).is_some();
+        self.profiles.screens.retain(|_, n| n != name);
+        gone
+    }
+    /// Give a screen a saved profile, or `None` for the current settings.
+    pub fn assign_profile(&mut self, monitor: &str, name: Option<&str>) -> bool {
+        match name {
+            Some(n) if self.profiles.items.contains_key(n) => {
+                self.profiles.screens.insert(monitor.to_string(), n.to_string());
+                true
+            }
+            Some(_) => false,
+            None => self.profiles.screens.remove(monitor).is_some(),
+        }
+    }
+}
+
+fn repair_bar(bar: &mut Bar) {
+    let mut seen = std::collections::HashSet::new();
+    bar.order.retain(|i| seen.insert(*i));
+    for (must, at) in [(Island::Pill, bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
+        if !bar.order.contains(&must) {
+            bar.order.insert(at.min(bar.order.len()), must);
+        }
+    }
+}
+fn repair_home(home: &mut Home) {
+    home.focus_minutes = home.focus_minutes.clamp(1, 240);
 }
 
 #[cfg(test)]
@@ -416,7 +500,26 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
+        c.profiles.items.insert("Work".into(), Profile { bar: Bar { edge: Edge::Top, ..Bar::default() }, home: Home::default() });
+        c.profiles.screens.insert("\\\\.\\DISPLAY1".into(), "Work".into());
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn profiles_save_switch_and_apply_to_a_screen() {
+        let mut c = Config::default();
+        c.bar.edge = Edge::Top;
+        c.home.media = false;
+        assert!(c.save_profile(" Work "));
+        assert_eq!((c.profiles.items["Work"].bar.edge, c.profiles.items["Work"].home.media), (Edge::Top, false));
+        c.bar.edge = Edge::Bottom;
+        c.home.media = true;
+        assert!(c.assign_profile("\\\\.\\DISPLAY1", Some("Work")));
+        assert_eq!((c.bar_for("\\\\.\\DISPLAY1").edge, c.home_for("\\\\.\\DISPLAY1").media), (Edge::Top, false));
+        assert!(c.apply_profile("Work"));
+        assert_eq!((c.bar.edge, c.home.media), (Edge::Top, false));
+        c.bar.edge = Edge::Bottom;
+        assert!(c.remove_profile("Work"));
+        assert_eq!(c.bar_for("\\\\.\\DISPLAY1").edge, Edge::Bottom);
     }
     #[test]
     fn one_bad_value_costs_one_value() {
