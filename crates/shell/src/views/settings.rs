@@ -524,7 +524,7 @@ fn rows(l: &mut List, p: Page) {
             if !st.accounts.is_empty() {
                 l.section(tr("Accounts"));
                 for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
-                    let used = p.main(cfg.ai.number, utc(st)).map_or(String::new(), |w| limit(&cfg.ai, w.used));
+                    let used = p.picked(&cfg.ai.numbers, utc(st)).into_iter().next().map_or(String::new(), |w| limit(&cfg.ai, w.used));
                     let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
                     let to = |s: Seat| -> Change {
                         let id = p.id.clone();
@@ -542,7 +542,11 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.ai.detail, ai.detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names),
             );
             l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
-            l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
+            l.section(tr("Which limits"));
+            l.toggle(tr("The most used"), "", cfg.ai.numbers.contains(&Number::Fullest), |c| c.ai.flip(Number::Fullest));
+            l.toggle(tr("5 hours"), "", cfg.ai.numbers.contains(&Number::Session), |c| c.ai.flip(Number::Session));
+            l.toggle(tr("Week"), "", cfg.ai.numbers.contains(&Number::Week), |c| c.ai.flip(Number::Week));
+            l.toggle(tr("Month"), "", cfg.ai.numbers.contains(&Number::Month), |c| c.ai.flip(Number::Month));
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }

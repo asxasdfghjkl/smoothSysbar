@@ -81,7 +81,18 @@ impl Plan {
             Number::Fullest => from.max_by(|a, b| a.used.total_cmp(&b.used)),
             Number::Session => from.min_by_key(|w| w.length),
             Number::Week => from.min_by_key(|w| (w.length - 7 * DAY).abs()),
+            Number::Month => from.min_by_key(|w| (w.length - 30 * DAY).abs()),
         }
+    }
+    /// The limits of the account chosen to stand for it on the bar, in a fixed order and without repeats.
+    pub fn picked(&self, kinds: &[Number], now: i64) -> Vec<Window> {
+        let mut out: Vec<Window> = vec![];
+        for kind in Number::ALL.iter().filter(|k| kinds.contains(k)) {
+            if let Some(w) = self.main(*kind, now).filter(|w| !out.iter().any(|o| o.label == w.label && o.length == w.length)) {
+                out.push(w);
+            }
+        }
+        out
     }
 }
 
@@ -314,6 +325,12 @@ mod tests {
         assert_eq!(p.main(Number::Fullest, 0).unwrap().used, 54.0);
         assert_eq!(p.main(Number::Session, 0).unwrap().length, 5 * 3600);
         assert_eq!(p.main(Number::Week, 0).unwrap().length, 7 * DAY);
+        assert_eq!(p.main(Number::Month, 0).unwrap().length, 30 * DAY);
+        let lens = |kinds: &[Number]| p.picked(kinds, 0).into_iter().map(|w| w.length).collect::<Vec<_>>();
+        assert_eq!(lens(&[Number::Session, Number::Month]), [5 * 3600, 30 * DAY]);
+        assert_eq!(lens(&[Number::Month, Number::Session]), [5 * 3600, 30 * DAY], "the order is always the same");
+        assert_eq!(lens(&[Number::Fullest, Number::Month]), [30 * DAY], "the same limit is not shown twice");
+        assert!(lens(&[]).is_empty());
         assert_eq!(opencode_go(r#"{"usage":{"weekly":{"percent":"15"}}}"#, 0).unwrap().windows, [win(15.0, 0, 7 * DAY)]);
         for bad in ["", "{}", r#"{"usage":{}}"#, r#"{"usage":{"weekly":{}}}"#] {
             assert_eq!(opencode_go(bad, 0), None, "{bad}");

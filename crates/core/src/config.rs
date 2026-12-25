@@ -21,8 +21,8 @@ choice!(
     Hide { Never, Covered, Always }
 );
 choice!(
-    /// Which limit of an account stands for all of them.
-    Number { Fullest, Session, Week }
+    /// Which limit of an account stands for it on the bar.
+    Number { Fullest, Session, Week, Month }
 );
 choice!(
     /// What the numbers and rings of the AI limits stand for.
@@ -245,7 +245,9 @@ pub struct Ai {
     pub opencode: bool,
     /// Files and https addresses with numbers of one's own.
     pub sources: Vec<String>,
-    pub number: Number,
+    /// Which limits stand on the bar. Older files had a single `number`.
+    #[serde(alias = "number", deserialize_with = "number_list")]
+    pub numbers: Vec<Number>,
     pub count: Count,
     pub detail: Detail,
     pub warn: bool,
@@ -355,7 +357,7 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, codex: true, opencode: false, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: true, codex: true, opencode: false, sources: vec![], numbers: vec![Number::Fullest], count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -366,6 +368,34 @@ impl Ai {
             Count::Used => used,
         }
     }
+    /// Choose whether a kind of limit stands on the bar.
+    pub fn flip(&mut self, n: Number) {
+        match self.numbers.iter().position(|x| *x == n) {
+            Some(i) => {
+                self.numbers.remove(i);
+            }
+            None => self.numbers.push(n),
+        }
+        self.numbers.sort_by_key(|x| Number::ALL.iter().position(|y| y == x).unwrap_or(usize::MAX));
+    }
+    fn clean(&mut self) {
+        self.numbers.sort_by_key(|x| Number::ALL.iter().position(|y| y == x).unwrap_or(usize::MAX));
+        self.numbers.dedup();
+    }
+}
+
+/// A single kind in older files, or a list in newer ones.
+fn number_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Number>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(Number),
+        Many(Vec<Number>),
+    }
+    Ok(match OneOrMany::deserialize(d)? {
+        OneOrMany::One(n) => vec![n],
+        OneOrMany::Many(v) => v,
+    })
 }
 impl Config {
     /// One bad value must not throw away the whole file, so each section is read on its own.
@@ -406,6 +436,7 @@ impl Config {
     pub fn repair(&mut self) {
         repair_bar(&mut self.bar);
         repair_home(&mut self.home);
+        self.ai.clean();
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         if !self.look.accent.is_empty() && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
@@ -633,6 +664,16 @@ mod tests {
     fn limits_count_down_unless_told_otherwise() {
         let ai = |s: &str| Config::parse(s).ai;
         assert_eq!((ai("").shown(0.25), ai("[ai]\ncount = \"used\"\n").shown(0.25)), (0.75, 0.25));
+    }
+    #[test]
+    fn remembers_which_limits_stand_on_the_bar() {
+        assert_eq!(Config::default().ai.numbers, [Number::Fullest]);
+        assert_eq!(Config::parse("[ai]\nnumber = \"session\"\n").ai.numbers, [Number::Session], "older files still count");
+        let mut cfg = Config::parse("[ai]\nnumbers = [\"month\", \"session\", \"month\"]\n");
+        assert_eq!(cfg.ai.numbers, [Number::Session, Number::Month]);
+        cfg.ai.flip(Number::Session);
+        cfg.ai.flip(Number::Fullest);
+        assert_eq!(cfg.ai.numbers, [Number::Fullest, Number::Month]);
     }
     #[test]
     fn a_broken_file_is_kept() {

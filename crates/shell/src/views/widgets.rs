@@ -262,6 +262,7 @@ pub fn window_name(w: &Window) -> String {
     match w.length / DAY {
         _ if !w.label.is_empty() => &w.label,
         _ if w.length == 0 => tr("Limit"),
+        _ if w.length == 5 * 3600 => tr("5 hours"),
         0 | 1 => tr("Session"),
         2..=10 => tr("Week"),
         _ => tr("Month"),
