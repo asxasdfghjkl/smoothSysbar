@@ -220,6 +220,29 @@ pub fn t3(json: &str) -> Option<Plan> {
     })
 }
 
+/// The allowance OpenCode Go reports: five hours, a week, a month.
+pub fn opencode_go(json: &str, seen: i64) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let usage = v.get("usage")?;
+    let win = |k: &str, length: i64| {
+        let w = usage.get(k)?;
+        Some(Window { label: String::new(), used: num(w, &["percent"])? as f32, resets_at: w.get("resetsAt").and_then(moment).unwrap_or(0), length })
+    };
+    let windows: Vec<_> = [win("rolling", 5 * 3600), win("weekly", 7 * DAY), win("monthly", 30 * DAY)].into_iter().flatten().collect();
+    (!windows.is_empty()).then(|| Plan { id: "opencode-go".into(), name: "OpenCode Go".into(), maker: "OpenCode".into(), windows, seen, spare: 0 })
+}
+
+/// The key OpenCode keeps for its own service, from a credential row or an old `auth.json` entry.
+pub fn opencode_key(json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let one = |v: &Value| {
+        let kind = v.get("type").and_then(Value::as_str).unwrap_or_default();
+        let key = v.get("key").and_then(Value::as_str).filter(|k| !k.is_empty())?;
+        ["api", "key"].contains(&kind).then(|| key.to_string())
+    };
+    one(&v).or_else(|| ["opencode-go", "opencode"].into_iter().find_map(|id| v.get(id).and_then(one)))
+}
+
 /// Numbers somebody writes down for us: one account, a list of them, or `{"accounts": […]}`.
 /// `{"name": "…", "windows": [{"label": "…", "used": 42, "of": 100, "resets_at": …, "minutes": 10080}]}`
 pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
@@ -279,6 +302,30 @@ mod tests {
         assert_eq!(t3(r#"{"driver":"claudeAgent","instanceId":"claudeAgent","usageLimits":{"windows":[{"label":"Weekly","usedPercent":3}]}}"#).unwrap().id, "claude");
         for bad in ["", "[]", "{}", r#"{"driver":"x","usageLimits":{"windows":[],"unavailable":{}}}"#, &T3.replace("true", "false")] {
             assert_eq!(t3(bad), None, "{bad}");
+        }
+    }
+    const GO: &str = r#"{"usage":{"rolling":{"status":"ok","percent":1,"resetsAt":"2026-12-25T23:18:11.000Z"},"weekly":{"status":"ok","percent":15,"resetsAt":"2026-12-28T00:00:00.000Z"},"monthly":{"status":"rate-limited","percent":54,"resetsAt":"2026-12-29T09:01:19.000Z"}}}"#;
+    #[test]
+    fn reads_opencode_go() {
+        let at = |s: &str| moment(&Value::String(s.into())).unwrap();
+        let p = opencode_go(GO, 7).unwrap();
+        assert_eq!((p.id.as_str(), p.name.as_str(), p.maker.as_str(), p.seen), ("opencode-go", "OpenCode Go", "OpenCode", 7));
+        assert_eq!(p.windows, [win(1.0, at("2026-12-25T23:18:11.000Z"), 5 * 3600), win(15.0, at("2026-12-28T00:00:00.000Z"), 7 * DAY), win(54.0, at("2026-12-29T09:01:19.000Z"), 30 * DAY)]);
+        assert_eq!(p.main(Number::Fullest, 0).unwrap().used, 54.0);
+        assert_eq!(p.main(Number::Session, 0).unwrap().length, 5 * 3600);
+        assert_eq!(p.main(Number::Week, 0).unwrap().length, 7 * DAY);
+        assert_eq!(opencode_go(r#"{"usage":{"weekly":{"percent":"15"}}}"#, 0).unwrap().windows, [win(15.0, 0, 7 * DAY)]);
+        for bad in ["", "{}", r#"{"usage":{}}"#, r#"{"usage":{"weekly":{}}}"#] {
+            assert_eq!(opencode_go(bad, 0), None, "{bad}");
+        }
+    }
+    #[test]
+    fn reads_opencode_keys() {
+        assert_eq!(opencode_key(r#"{"type":"key","key":"a"}"#).as_deref(), Some("a"));
+        assert_eq!(opencode_key(r#"{"opencode-go":{"type":"api","key":"b"},"opencode":{"type":"api","key":"c"}}"#).as_deref(), Some("b"));
+        assert_eq!(opencode_key(r#"{"opencode":{"type":"api","key":"c"}}"#).as_deref(), Some("c"));
+        for bad in [r#"{"type":"key","key":""}"#, r#"{"type":"oauth","access":"a"}"#, r#"{"opencode-go":{}}"#, "", "[]", "nope"] {
+            assert_eq!(opencode_key(bad), None, "{bad}");
         }
     }
     #[test]

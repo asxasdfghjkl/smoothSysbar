@@ -100,6 +100,13 @@ fn plan_limits() {
     feed(&[r#"<toast><visual><image placement="appLogoOverride" hint-crop="circle" src="file:///C%3A/a%C4%85.png"/></visual></toast>"#], |t| drop(smooth_core::toast::face(t)));
     feed(
         &[
+            r#"{"usage":{"rolling":{"status":"ok","percent":1,"resetsAt":"2026-12-25T23:18:11.000Z"},"weekly":{"status":"ok","percent":15,"resetsAt":"2026-12-28T00:00:00.000Z"},"monthly":{"status":"rate-limited","percent":54,"resetsAt":"2026-12-29T09:01:19.000Z"}}}"#,
+        ],
+        |t| usage::opencode_go(t, 1_782_290_000).into_iter().for_each(look),
+    );
+    feed(&[r#"{"opencode-go":{"type":"api","key":"k"}}"#, r#"{"type":"key","key":"k"}"#], |t| drop(usage::opencode_key(t)));
+    feed(
+        &[
             r#"{"timestamp":"2026-12-24T10:00:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":81.0,"window_minutes":300,"resets_at":1782300000},"secondary":{"used_percent":61.0,"window_minutes":10080,"resets_in_seconds":4000},"plan_type":"plus"}}}"#,
         ],
         |t| drop(usage::codex(t, 0)),

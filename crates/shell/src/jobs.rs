@@ -349,8 +349,27 @@ fn age(p: &std::path::Path) -> Option<i64> {
 pub struct Found {
     /// Accounts T3 Code knows; `None` when it is not on this PC.
     pub t3: Option<usize>,
+    /// Whether OpenCode Go is signed in on this PC, and how many accounts its last answer had.
+    pub opencode: Option<usize>,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
+}
+
+/// The OpenCode Go allowance, for the account OpenCode is signed in to.
+const GO_USAGE: &str = "https://opencode.ai/zen/go/v1/usage";
+/// The key OpenCode keeps for its own service, from its database or an older `auth.json`.
+fn opencode_key() -> Option<String> {
+    let home = std::env::var_os("USERPROFILE").map(PathBuf::from)?;
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(".local").join("share"));
+    let dir = data.join("opencode");
+    let from_db = || {
+        let db = os::sqlite::Db::open(&dir.join("opencode.db"))?;
+        let first = |sql: &std::ffi::CStr| db.rows(sql, 0)?.into_iter().next()?.into_iter().next();
+        let go = c"SELECT value FROM credential WHERE integration_id = 'opencode-go' AND active = 1 ORDER BY time_updated DESC LIMIT 1";
+        let any = c"SELECT value FROM credential WHERE integration_id = 'opencode' AND active = 1 ORDER BY time_updated DESC LIMIT 1";
+        usage::opencode_key(&first(go).or_else(|| first(any))?)
+    };
+    from_db().or_else(|| usage::opencode_key(&std::fs::read_to_string(dir.join("auth.json")).ok()?))
 }
 
 /// Where T3 Code keeps the state of its providers, one file for each.
@@ -381,13 +400,22 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { t3: files.map(|_| t3.len()), own: vec![] };
+        let mut found = Found { t3: files.map(|_| t3.len()), opencode: None, own: vec![] };
         if cfg.t3 {
             all.extend(t3);
         }
+        if let Some(key) = opencode_key() {
+            let mut n = 0;
+            if cfg.opencode {
+                let plan = usage::opencode_go(&fetched(GO_USAGE, Some(&key)), os::util::now());
+                n = plan.is_some() as usize;
+                all.extend(plan);
+            }
+            found.opencode = Some(n);
+        }
         for s in &cfg.sources {
             let own = match s.starts_with("https://") {
-                true => usage::own(&fetched(s), s, os::util::now()),
+                true => usage::own(&fetched(s, None), s, os::util::now()),
                 false => std::fs::read_to_string(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
             };
             found.own.push(own.len());
@@ -405,13 +433,17 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
     });
 }
 /// A page, asked for at most every five minutes.
-fn fetched(url: &str) -> String {
+fn fetched(url: &str, token: Option<&str>) -> String {
     static KEPT: Mutex<Vec<(String, Instant, String)>> = Mutex::new(vec![]);
     let mut kept = KEPT.lock().unwrap();
     if let Some(k) = kept.iter().find(|k| k.0 == url && k.1.elapsed().as_secs() < 290) {
         return k.2.clone();
     }
-    let text = os::web::get(url).unwrap_or_default();
+    let text = match token {
+        Some(t) => os::web::get_bearer(url, t),
+        None => os::web::get(url),
+    }
+    .unwrap_or_default();
     kept.retain(|k| k.0 != url);
     kept.push((url.into(), Instant::now(), text.clone()));
     text

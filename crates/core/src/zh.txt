@@ -318,7 +318,7 @@ There is no account and no tracking. Notes, codes, clipboard and screen time liv
 Remember what I copy = 記住我複製的內容
 Passwords from password managers are always skipped = 密碼管理員的密碼一律略過
 What goes online = 會連上網路的資料
-GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser. = 除非你關閉，否則會向 GitHub 查詢新版本。其他項目只有在你開啟時才會連線：天氣（Open-Meteo）、你新增網址的行事曆、GitHub 的公開貢獻。網頁搜尋會在你的瀏覽器中開啟。
+GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub, OpenCode Go limits. Web searches open in your browser. = 除非你關閉，否則會向 GitHub 查詢新版本。其他項目只有在你開啟時才會連線：天氣（Open-Meteo）、你新增網址的行事曆、GitHub 的公開貢獻、OpenCode Go 額度。網頁搜尋會在你的瀏覽器中開啟。
 Your data = 你的資料
 Open folder = 開啟資料夾
 Version = 版本
@@ -378,6 +378,8 @@ Where the numbers come from = 數據來源
 Found: = 已找到
 Not on this PC. It knows the limits of all accounts you use in it = 不在這台電腦上。它知道你在其中使用的所有帳號額度
 Reads what it writes down on this PC = 讀取它在這台電腦寫下的內容
+Reads your OpenCode Go limits from OpenCode on this PC = 從這台電腦上的 OpenCode 讀取你的 OpenCode Go 額度
+Not signed in to OpenCode Go on this PC = 這台電腦上尚未登入 OpenCode Go
 No limits in there = 裡面沒有額度資料
 Something else = 其他來源
 A JSON file or an https:// address = JSON 檔案或 https:// 網址
