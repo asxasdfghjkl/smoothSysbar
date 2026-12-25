@@ -1011,10 +1011,12 @@ impl App {
     /// Everything about how it looks: language, colours, motion.
     pub fn look(&mut self) {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
-        smooth_core::i18n::set_polish(match cfg.general.language {
-            Lang::Auto => sys.polish,
-            Lang::En => false,
-            Lang::Pl => true,
+        smooth_core::i18n::set(match cfg.general.language {
+            Lang::Auto if sys.chinese => smooth_core::i18n::Language::Zh,
+            Lang::Auto if sys.polish => smooth_core::i18n::Language::Pl,
+            Lang::Auto | Lang::En => smooth_core::i18n::Language::En,
+            Lang::Pl => smooth_core::i18n::Language::Pl,
+            Lang::Zh => smooth_core::i18n::Language::Zh,
         });
         let dark = match cfg.look.theme {
             Theme::Dark => true,
