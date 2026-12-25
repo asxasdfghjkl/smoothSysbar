@@ -230,7 +230,7 @@ fn rows(l: &mut List, p: Page) {
                     Edge::Top => tr("Top"),
                 };
                 let sub = format!("{} · {}", edge, plural(p.bar.order.len() as u64, "island", "islands", ["wyspa", "wyspy", "wysp"], "個島嶼"));
-                l.buttons(name, &sub, &[(tr("Apply"), Act::ApplyProfile(name.clone())), (tr("Delete"), Act::DeleteProfile(name.clone()))]);
+                l.buttons(name, &sub, &[(tr("Apply"), Act::ApplyProfile(name.clone())), (tr("Overwrite"), Act::OverwriteProfile(name.clone())), (tr("Delete"), Act::DeleteProfile(name.clone()))]);
             }
             l.section(tr("Per-screen profiles"));
             l.note(tr("Each screen can use the current settings or a saved profile's bar and home panel."));

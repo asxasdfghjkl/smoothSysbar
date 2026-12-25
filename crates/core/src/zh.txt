@@ -491,6 +491,7 @@ Save profile = 儲存配置
 Saved profiles = 已儲存的配置
 No saved profiles yet = 尚未儲存任何配置
 Apply = 套用
+Overwrite = 覆寫
 Per-screen profiles = 各螢幕配置
 Each screen can use the current settings or a saved profile's bar and home panel. = 每個螢幕可以使用目前設定，或使用已儲存配置的工具列與首頁面板。
 Current settings = 目前設定

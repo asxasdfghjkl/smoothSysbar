@@ -491,6 +491,7 @@ Save profile = Zapisz profil
 Saved profiles = Zapisane profile
 No saved profiles yet = Brak zapisanych profili
 Apply = Zastosuj
+Overwrite = Nadpisz
 Per-screen profiles = Profile na ekrany
 Each screen can use the current settings or a saved profile's bar and home panel. = Każdy ekran może używać bieżących ustawień albo paska i panelu głównego zapisanego profilu.
 Current settings = Bieżące ustawienia

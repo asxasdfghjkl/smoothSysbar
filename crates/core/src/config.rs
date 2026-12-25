@@ -459,6 +459,14 @@ impl Config {
         self.home = p.home;
         true
     }
+    /// Replace an existing profile with the current bar and home panel.
+    pub fn overwrite_profile(&mut self, name: &str) -> bool {
+        if !self.profiles.items.contains_key(name) {
+            return false;
+        }
+        self.profiles.items.insert(name.to_string(), Profile { bar: self.bar.clone(), home: self.home.clone() });
+        true
+    }
     /// Forget a profile, including every screen that was using it.
     pub fn remove_profile(&mut self, name: &str) -> bool {
         let gone = self.profiles.items.remove(name).is_some();
@@ -517,6 +525,11 @@ mod tests {
         assert!(c.apply_profile("Work"));
         assert_eq!((c.bar.edge, c.home.media), (Edge::Top, false));
         c.bar.edge = Edge::Bottom;
+        c.home.media = true;
+        c.bar.magnify = false;
+        assert!(c.overwrite_profile("Work"));
+        assert_eq!((c.profiles.items["Work"].bar.edge, c.profiles.items["Work"].bar.magnify, c.profiles.items["Work"].home.media), (Edge::Bottom, false, true));
+        assert!(!c.overwrite_profile("Missing"));
         assert!(c.remove_profile("Work"));
         assert_eq!(c.bar_for("\\\\.\\DISPLAY1").edge, Edge::Bottom);
     }

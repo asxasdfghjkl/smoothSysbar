@@ -218,6 +218,7 @@ pub enum Act {
     LookForUpdate,
     Update,
     ApplyProfile(String),
+    OverwriteProfile(String),
     DeleteProfile(String),
     /// Monitor key, and the profile name; `None` for the current settings.
     AssignProfile(String, Option<String>),

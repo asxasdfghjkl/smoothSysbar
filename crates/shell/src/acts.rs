@@ -364,6 +364,15 @@ impl App {
                     });
                 }
             }
+            Act::OverwriteProfile(name) => {
+                let had = self.st.cfg.profiles.items.contains_key(&name);
+                self.set(|c| {
+                    c.overwrite_profile(&name);
+                });
+                if had {
+                    self.profiles_changed();
+                }
+            }
             Act::DeleteProfile(name) => {
                 let had = self.st.cfg.profiles.items.contains_key(&name);
                 self.set(|c| {
