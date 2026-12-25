@@ -2,15 +2,18 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Count, Island, Seat};
+use smooth_core::config::{Count, Island, Number, Seat};
 use smooth_core::date::{span, Date, DAY};
 use smooth_core::i18n::{capital, plural, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::wins::Win;
+use std::rc::Rc;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
+/// The quick choices of limits at the top of the AI panel.
+const CHECKS: f32 = 38.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -27,7 +30,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
+            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { CHECKS + plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
@@ -304,7 +307,35 @@ fn limits(ui: &mut Ui, mut a: Rect) {
         ui.button(foot, None, tr("Choose sources"), Kind::Normal, Act::Open(What::Settings(Page::Ai)));
         return;
     }
+    let row = a.cut_top(30.0).inset(0.0, 1.0);
+    let items = [("The most used", Number::Fullest), ("5 hours", Number::Session), ("Week", Number::Week), ("Month", Number::Month)]
+        .map(|(name, n)| (tr(name).to_string(), st.cfg.ai.numbers.contains(&n), Act::Set(Rc::new(move |c: &mut smooth_core::config::Config| c.ai.flip(n)))));
+    checks(ui, row, &items);
+    a.cut_top(8.0);
     ui.out.body = Some((a, plans_height(st)));
+}
+/// Side-by-side boxes that can each be ticked on their own.
+fn checks(ui: &mut Ui, r: Rect, items: &[(String, bool, Act)]) {
+    let c = ui.c;
+    let gap = 5.0;
+    let widths: Vec<f32> = items.iter().map(|(label, ..)| ui.p.measure(label, 12.0, 500) + 32.0).collect();
+    let total = widths.iter().sum::<f32>() + gap * items.len().saturating_sub(1) as f32;
+    let fit = if total > r.w { r.w / total } else { 1.0 };
+    let mut x = r.x;
+    for ((label, on, act), w) in items.iter().zip(widths) {
+        let w = w * fit;
+        let cell = rect(x, r.y, w, r.h);
+        ui.p.fill(cell, 9.5, if *on { c.raised } else { c.well });
+        let box_r = rect(cell.x + 8.0, cell.cy() - 6.0, 12.0, 12.0);
+        ui.p.fill(box_r, 3.0, if *on { c.accent } else { c.track });
+        if *on {
+            ui.p.icon(g::CHECK, box_r, 9.0, c.on_accent);
+        }
+        ui.text(label, rect(box_r.right() + 5.0, cell.y, cell.right() - box_r.right() - 12.0, cell.h), 12.0, 500, if *on { c.text } else { c.dim });
+        let s = ui.spot(cell, label, 9.5, act.clone());
+        s.role = Role::Toggle(*on);
+        x += w + gap * fit;
+    }
 }
 fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let (st, c, now) = (ui.st, ui.c, utc(ui.st));
