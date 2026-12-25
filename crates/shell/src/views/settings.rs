@@ -74,6 +74,10 @@ pub fn draw(ui: &mut Ui, p: Page) {
         ui.p.unclip();
         head.cut_right(10.0);
     }
+    if !Page::ALL.contains(&p) {
+        ui.icon_button(head.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Settings(Page::Bar)));
+        head.cut_left(6.0);
+    }
     ui.text(page(p).1, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
@@ -158,8 +162,8 @@ impl List<'_, '_, '_> {
         let Some(q) = self.row(title, "", ctl) else { return };
         let ui = &mut *self.ui;
         if let Some(p) = page {
-            ui.toggle(rect(q.right() - 86.0, q.y, 44.0, q.h), on, title, toggle.clone());
-            let r = rect(q.right() - 38.0, q.cy() - 17.0, 34.0, 34.0);
+            ui.toggle(rect(q.right() - 44.0, q.y, 44.0, q.h), on, title, toggle.clone());
+            let r = rect(q.right() - 80.0, q.cy() - 17.0, 34.0, 34.0);
             ui.icon_button(r, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(p))).tip = Some(title.into());
             ui.spot(rect(q.x, q.y, q.w - 90.0, q.h), title, 12.0, toggle).role = Role::Toggle(on);
         } else {
