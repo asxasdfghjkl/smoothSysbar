@@ -295,7 +295,7 @@ impl Overlay {
         let (bar, home) = (self.bar_for(st), self.home_for(st));
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.tip));
-        let grown = panel.as_ref().and_then(|p| Some((grows_from(&p.what)?, views::size(st, bar, home, &sh, self.ctx, &p.what))));
+        let grown = panel.as_ref().and_then(|p| Some((grows_from(&p.what)?, views::size(st, bar, home, &sh, self.ctx, &p.what)))).filter(|(i, _)| bar.order.contains(i));
         let mut places = layout::islands(st, bar, &sh, &mut self.ctx, grown);
         if self.alone {
             if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
@@ -369,12 +369,14 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, bar, home, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
-        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grows_from(&p.what).is_none() && in_the_middle(&p.what) == sheet);
+        // A panel whose island was switched off floats in the middle instead of disappearing.
+        let anchored = |w: &What| grows_from(w).is_none_or(|i| places.iter().any(|p| p.0 == i));
+        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| in_the_middle(&p.what) == sheet && (grows_from(&p.what).is_none() || !anchored(&p.what)));
         let apps = places.iter().find(|i| i.0 == Island::Apps && bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, bar, home, &sh, cx.ctx, &p.what);
             match &p.what {
-                w if in_the_middle(w) => layout::middle(cx.ctx, s),
+                w if in_the_middle(w) || !anchored(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(bar, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(bar, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),

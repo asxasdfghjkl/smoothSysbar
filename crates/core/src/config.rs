@@ -100,7 +100,7 @@ pub enum Island {
 impl Island {
     pub const ALL: &'static [Island] =
         &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// Kept in the layout while present: tight space drops the widgets before these.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
     }
@@ -481,10 +481,9 @@ impl Config {
 fn repair_bar(bar: &mut Bar) {
     let mut seen = std::collections::HashSet::new();
     bar.order.retain(|i| seen.insert(*i));
-    for (must, at) in [(Island::Pill, bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
-        if !bar.order.contains(&must) {
-            bar.order.insert(at.min(bar.order.len()), must);
-        }
+    // Only the apps stay in the bar. Status and Pill can be switched off like the other islands.
+    if !bar.order.contains(&Island::Apps) {
+        bar.order.push(Island::Apps);
     }
 }
 fn repair_home(home: &mut Home) {
@@ -525,10 +524,17 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
-            assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
-        }
+        assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Apps).count(), 1);
+        assert!(!c.bar.order.contains(&Island::Pill) && !c.bar.order.contains(&Island::Status));
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn status_and_pill_can_be_switched_off() {
+        let mut c = Config::default();
+        c.bar.order.retain(|i| !matches!(i, Island::Status | Island::Pill));
+        c.repair();
+        assert!(!c.bar.order.contains(&Island::Status) && !c.bar.order.contains(&Island::Pill));
+        assert!(c.bar.order.contains(&Island::Apps));
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

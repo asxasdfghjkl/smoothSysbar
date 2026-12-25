@@ -1294,12 +1294,13 @@ impl App {
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let pill = s.bar_for(&self.st).order.contains(&Island::Pill);
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo,
-                news: pointed || shot || self.news(full),
+                news: pointed || shot || pill && self.news(full),
             });
             if s.side != side {
                 let from = self.along(&self.screens[n]);

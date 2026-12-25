@@ -17,7 +17,7 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, bar: &Bar, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &bar.order;
-    let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
+    let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(order.len() / 2);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // The apps take what the others leave.
     let n = st.tasks.len();
@@ -110,6 +110,16 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn apps_stay_when_status_and_pill_are_off() {
+        let sh = shared();
+        let mut st = screen(0.0, 0.0).1;
+        st.cfg.bar.order = vec![Island::Apps];
+        let mut ctx = screen(1920.0, 1080.0).0;
+        let v = islands(&st, &st.cfg.bar, &sh, &mut ctx, None);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].0, Island::Apps);
     }
     #[test]
     fn a_full_bar_gives_up_widgets_before_apps() {
