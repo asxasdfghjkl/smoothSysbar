@@ -448,7 +448,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();
-    st.displays = vec![Display { key: "\\\\.\\DISPLAY1".into(), number: 1, primary: true }];
+    st.displays = vec![Display { id: 1, key: "\\\\.\\DISPLAY1".into(), number: 1, primary: true }];
     st.cfg.save_profile("Work");
     st.cfg.assign_profile("\\\\.\\DISPLAY1", Some("Work"));
     let picture = match wall {

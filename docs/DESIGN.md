@@ -248,11 +248,11 @@ it signs in by itself, and Smooth never sees a token.
 
 ## Profiles
 
-`config.toml` keeps named profiles in `[profiles]`. A profile is a snapshot of the `bar` and `home` sections only:
-applying it changes the current bar and home panel, and overwriting it replaces that profile with the current bar and home
-panel, while language, notifications, accounts, feeds and AI sources stay global. A monitor can be assigned a profile; its `Overlay` then paints and lays out with that profile's `bar` and `home`
+`config.toml` keeps named profiles in `[profiles]`. A profile is a snapshot of the `bar` and `home` sections only; language, notifications, accounts, feeds and AI sources stay global. A monitor can be assigned a profile; its `Overlay` then paints and lays out with that profile's `bar` and `home`
 sections, while global services keep following the active settings. Screen assignments use the monitor's device name
 (`Monitor::key()`), because `HMONITOR` handles change between runs.
+
+Settings edits the screen its panel was opened on (`Ctx::monitor`, matched against `Display.id`), and the header shows that screen and the name of the profile it uses. The Bar and Home panel pages read the screen's effective `bar`/`home`, and changes go through `bar_for_mut`/`home_for_mut`: they edit the assigned profile when there is one, otherwise the current global settings, and are applied and saved at once. Bar actions from a screen (pins, hidden apps, icons, tray pins) follow the same routing. "Apply" assigns a profile to the current screen; "Overwrite" and "Save profile" take what the current screen uses.
 
 ## Tray icons
 

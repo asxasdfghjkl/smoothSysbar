@@ -1066,7 +1066,7 @@ impl App {
     fn build(&mut self) -> Result<()> {
         self.screens.clear();
         let monitors = self.monitors();
-        self.st.displays = monitors.iter().enumerate().map(|(n, m)| Display { key: m.key(), number: n + 1, primary: m.primary }).collect();
+        self.st.displays = monitors.iter().enumerate().map(|(n, m)| Display { id: m.id, key: m.key(), number: n + 1, primary: m.primary }).collect();
         for m in &monitors {
             self.screens.push(Overlay::new(&self.gfx, &self.st, m)?);
         }
@@ -1382,6 +1382,14 @@ impl App {
     }
     pub fn screen(&self, id: isize) -> Option<&Overlay> {
         self.screens.iter().find(|s| s.m.id == id)
+    }
+    /// Stable name of a screen by monitor id, as saved profile assignments use it.
+    pub fn screen_key(&self, monitor: isize) -> Option<String> {
+        self.st.displays.iter().find(|d| d.id == monitor).map(|d| d.key.clone())
+    }
+    /// The screen the open panel belongs to, or the last used one.
+    pub fn panel_monitor(&self) -> isize {
+        self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor)
     }
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
@@ -1793,7 +1801,9 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
+        let keys: Vec<String> = self.st.displays.iter().map(|d| d.key.clone()).collect();
+        let edge_changed = was.bar.edge != now.bar.edge || keys.iter().any(|k| was.bar_for(k).edge != now.bar_for(k).edge);
+        if was.general.size != now.general.size || edge_changed || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
@@ -1803,7 +1813,14 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
+            let screens: Vec<(bool, Hide)> = keys
+                .iter()
+                .map(|k| {
+                    let b = c.bar_for(k);
+                    (b.reserve_space, b.hide)
+                })
+                .collect();
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide, screens)
         };
         if g(&was) != g(&now) {
             self.take_over();
@@ -1831,13 +1848,22 @@ impl App {
             self.st.github.clear();
             self.later(Tick::Github, 0);
         }
-        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
+        let pins_changed = was.bar.pins != now.bar.pins || keys.iter().any(|k| was.bar_for(k).pins != now.bar_for(k).pins);
+        let hidden_changed = was.bar.hidden_apps != now.bar.hidden_apps || keys.iter().any(|k| was.bar_for(k).hidden_apps != now.bar_for(k).hidden_apps);
+        if pins_changed || hidden_changed {
             self.windows();
         }
-        if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
+        let start_changed = was.bar.start_pins != now.bar.start_pins || keys.iter().any(|k| was.bar_for(k).start_pins != now.bar_for(k).start_pins);
+        if pins_changed || start_changed {
             crate::search::pins_changed(&mut self.st);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify {
+        let style_changed = was.bar.icons != now.bar.icons
+            || was.bar.magnify != now.bar.magnify
+            || keys.iter().any(|k| {
+                let (a, b) = (was.bar_for(k), now.bar_for(k));
+                a.icons != b.icons || a.magnify != b.magnify
+            });
+        if style_changed {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;

@@ -62,24 +62,39 @@ impl App {
             Act::Admin(id) => self.launch(id, true),
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
-                let mut v = self.st.pins().to_vec();
+                let screen = self.screen_key(at.monitor);
+                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
+                let mut v = bar.pins.as_deref().unwrap_or(&self.st.taskbar_pins).to_vec();
                 if !v.contains(&id) {
                     v.push(id);
                 }
-                self.set(|c| c.bar.pins = Some(v));
+                self.set(move |c| match &screen {
+                    Some(k) => c.bar_for_mut(k).pins = Some(v),
+                    None => c.bar.pins = Some(v),
+                });
             }
             Act::Unpin(id) => {
-                let mut v = self.st.pins().to_vec();
+                let screen = self.screen_key(at.monitor);
+                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
+                let mut v = bar.pins.as_deref().unwrap_or(&self.st.taskbar_pins).to_vec();
                 v.retain(|p| *p != id);
-                self.set(|c| c.bar.pins = Some(v));
+                self.set(move |c| match &screen {
+                    Some(k) => c.bar_for_mut(k).pins = Some(v),
+                    None => c.bar.pins = Some(v),
+                });
             }
             Act::StartPin(id, on) => {
-                let mut v = crate::views::start::pinned(&self.st, &self.st.cfg.bar);
+                let screen = self.screen_key(at.monitor);
+                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
+                let mut v = crate::views::start::pinned(&self.st, bar);
                 v.retain(|p| *p != id);
                 if on {
                     v.push(id);
                 }
-                self.set(|c| c.bar.start_pins = Some(v));
+                self.set(move |c| match &screen {
+                    Some(k) => c.bar_for_mut(k).start_pins = Some(v),
+                    None => c.bar.start_pins = Some(v),
+                });
             }
             Act::Uninstall(id) => {
                 self.expect();
@@ -91,14 +106,28 @@ impl App {
                     jobs::uninstall(&self.link, a);
                 }
             }
-            Act::HideApp(id) => self.set(|c| c.bar.hidden_apps.push(id)),
+            Act::HideApp(id) => {
+                let screen = self.screen_key(at.monitor);
+                self.set(move |c| match &screen {
+                    Some(k) => c.bar_for_mut(k).hidden_apps.push(id),
+                    None => c.bar.hidden_apps.push(id),
+                });
+            }
             Act::ChooseIcon(id) => {
                 self.close(false);
                 jobs::choose_icon(&self.link, id);
             }
-            Act::ResetIcon(id) => self.set(|c| {
-                c.bar.icons.remove(&id);
-            }),
+            Act::ResetIcon(id) => {
+                let screen = self.screen_key(at.monitor);
+                self.set(move |c| match &screen {
+                    Some(k) => {
+                        c.bar_for_mut(k).icons.remove(&id);
+                    }
+                    None => {
+                        c.bar.icons.remove(&id);
+                    }
+                });
+            }
             Act::CloseApp(id) => {
                 for h in self.windows_of(&id) {
                     wins::close(h);
@@ -328,23 +357,28 @@ impl App {
                     .filter(|(_, t)| !t.hidden && !t.of_windows() && t.image.is_some())
                     .filter_map(|(i, _)| self.st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned())
                     .collect();
+                let screen = self.screen_key(at.monitor);
                 self.set(move |c| {
+                    let bar = match &screen {
+                        Some(k) => c.bar_for_mut(k),
+                        None => &mut c.bar,
+                    };
                     if on {
-                        if !c.bar.tray_pins.contains(&key) {
-                            c.bar.tray_pins.push(key.clone());
+                        if !bar.tray_pins.contains(&key) {
+                            bar.tray_pins.push(key.clone());
                         }
-                        if !c.bar.order.contains(&Island::Tray) {
-                            let at = c.bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(c.bar.order.len());
-                            c.bar.order.insert(at, Island::Tray);
+                        if !bar.order.contains(&Island::Tray) {
+                            let at = bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(bar.order.len());
+                            bar.order.insert(at, Island::Tray);
                         }
                     } else {
-                        if c.bar.tray_pins.is_empty() {
-                            c.bar.tray_pins = keys.iter().filter(|k| **k != key).cloned().collect();
+                        if bar.tray_pins.is_empty() {
+                            bar.tray_pins = keys.iter().filter(|k| **k != key).cloned().collect();
                         } else {
-                            c.bar.tray_pins.retain(|k| k != &key);
+                            bar.tray_pins.retain(|k| k != &key);
                         }
-                        if c.bar.tray_pins.is_empty() {
-                            c.bar.order.retain(|i| *i != Island::Tray);
+                        if bar.tray_pins.is_empty() {
+                            bar.order.retain(|i| *i != Island::Tray);
                         }
                     }
                 })
@@ -387,18 +421,20 @@ impl App {
             }
             Act::Set(f) => self.set(|c| f(c)),
             Act::ApplyProfile(name) => {
-                let p = self.st.cfg.profiles.items.get(&name).cloned();
-                if let Some(p) = p {
-                    self.set(move |c| {
-                        c.bar = p.bar;
-                        c.home = p.home;
+                let Some(screen) = self.screen_key(at.monitor) else { return };
+                let changed = self.st.cfg.profiles.items.contains_key(&name) && self.st.cfg.profiles.screens.get(&screen) != Some(&name);
+                if changed {
+                    self.set(|c| {
+                        c.assign_profile(&screen, Some(&name));
                     });
+                    self.profiles_changed();
                 }
             }
             Act::OverwriteProfile(name) => {
                 let had = self.st.cfg.profiles.items.contains_key(&name);
+                let screen = self.screen_key(at.monitor).unwrap_or_default();
                 self.set(|c| {
-                    c.overwrite_profile(&name);
+                    c.overwrite_profile_of(&screen, &name);
                 });
                 if had {
                     self.profiles_changed();
@@ -564,8 +600,14 @@ impl App {
                     clear(self);
                     self.set_field(None);
                     let name = text.clone();
-                    self.set(|c| {
-                        c.save_profile(&name);
+                    let screen = self.screen_key(self.panel_monitor());
+                    self.set(|c| match &screen {
+                        Some(k) => {
+                            c.save_profile_of(k, &name);
+                        }
+                        None => {
+                            c.save_profile(&name);
+                        }
                     });
                     self.profiles_changed();
                 }

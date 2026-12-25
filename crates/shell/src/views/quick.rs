@@ -12,12 +12,13 @@ const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
 
-fn tray(st: &State) -> Vec<usize> {
-    let on_bar = st.cfg.bar.order.contains(&Island::Tray);
+fn tray(st: &State, monitor: isize) -> Vec<usize> {
+    let bar = st.displays.iter().find(|d| d.id == monitor).map_or(&st.cfg.bar, |d| st.cfg.bar_for(&d.key));
+    let on_bar = bar.order.contains(&Island::Tray);
     st.tray
         .iter()
         .enumerate()
-        .filter(|(i, t)| !t.hidden && !t.of_windows() && t.image.is_some() && !(on_bar && (st.cfg.bar.tray_pins.is_empty() || st.tray_keys.get(*i).is_some_and(|k| st.cfg.bar.tray_pins.contains(k)))))
+        .filter(|(i, t)| !t.hidden && !t.of_windows() && t.image.is_some() && !(on_bar && (bar.tray_pins.is_empty() || st.tray_keys.get(*i).is_some_and(|k| bar.tray_pins.contains(k)))))
         .map(|(i, _)| i)
         .collect()
 }
@@ -29,7 +30,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
+            let n = tray(st, ctx.monitor).len().div_ceil(TRAY_COLS) as f32;
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
@@ -183,18 +184,20 @@ fn main(ui: &mut Ui, mut a: Rect) {
         a.cut_top(8.0);
     }
     a.cut_top(4.0);
-    let icons = tray(st);
+    let icons = tray(st, ui.ctx.monitor);
     if !icons.is_empty() {
         let keys: Vec<String> = icons.iter().filter_map(|i| st.tray_keys.get(*i).filter(|k| !k.is_empty()).cloned()).collect();
+        let screen = st.displays.iter().find(|d| d.id == ui.ctx.monitor).map(|d| d.key.clone()).unwrap_or_default();
         let act = Act::Set(Rc::new(move |c| {
-            if !c.bar.order.contains(&Island::Tray) {
-                let at = c.bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(c.bar.order.len());
-                c.bar.order.insert(at, Island::Tray);
-                c.bar.tray_pins.clear();
-            } else if !c.bar.tray_pins.is_empty() {
+            let bar = c.bar_for_mut(&screen);
+            if !bar.order.contains(&Island::Tray) {
+                let at = bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(bar.order.len());
+                bar.order.insert(at, Island::Tray);
+                bar.tray_pins.clear();
+            } else if !bar.tray_pins.is_empty() {
                 for k in &keys {
-                    if !c.bar.tray_pins.contains(k) {
-                        c.bar.tray_pins.push(k.clone());
+                    if !bar.tray_pins.contains(k) {
+                        bar.tray_pins.push(k.clone());
                     }
                 }
             }

@@ -34,6 +34,8 @@ fn page(p: Page) -> (char, &'static str) {
 
 pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
+    let monitor = ui.ctx.monitor;
+    let badge = ui.st.displays.iter().find(|d| d.id == monitor).map(|d| screen_badge(d.number, ui.st.cfg.profile_of(&d.key).unwrap_or(tr("Current settings"))));
     let mut a = ui.p.area();
     let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
     let mut top = nav.cut_top(46.0);
@@ -62,6 +64,16 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    if let Some(label) = badge {
+        let w = (ui.p.measure(&label, 12.0, 600) + 24.0).min((head.w * 0.5).max(120.0));
+        let r = head.cut_right(w);
+        let pill = rect(r.x, r.cy() - 13.0, r.w, 26.0);
+        ui.p.fill(pill, 13.0, c.well);
+        ui.p.clip(pill.inset(9.0, 0.0));
+        ui.center(&label, pill, 12.0, 600, c.dim);
+        ui.p.unclip();
+        head.cut_right(10.0);
+    }
     ui.text(page(p).1, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
@@ -183,6 +195,34 @@ macro_rules! picks {
     };
 }
 
+macro_rules! picks_bar {
+    ($key:expr, $cur:expr, $b:ident; $($label:expr => $val:expr),+ $(,)?) => {
+        &[$(($label, $cur == $val, { let k = $key.clone(); Rc::new(move |c: &mut Config| c.bar_for_mut(&k).$b = $val) as Change }),)+]
+    };
+}
+
+macro_rules! picks_home {
+    ($key:expr, $cur:expr, $b:ident; $($label:expr => $val:expr),+ $(,)?) => {
+        &[$(($label, $cur == $val, { let k = $key.clone(); Rc::new(move |c: &mut Config| c.home_for_mut(&k).$b = $val) as Change }),)+]
+    };
+}
+
+/// Change the bar of the screen whose stable key this is, or the current settings when it has no profile.
+fn bar_act(screen: &str, f: impl Fn(&mut Bar) + 'static) -> Act {
+    let k = screen.to_string();
+    Act::Set(Rc::new(move |c: &mut Config| f(c.bar_for_mut(&k))))
+}
+
+/// Change the home panel of the screen whose stable key this is, or the current settings when it has no profile.
+fn home_act(screen: &str, f: impl Fn(&mut Home) + 'static) -> Act {
+    let k = screen.to_string();
+    Act::Set(Rc::new(move |c: &mut Config| f(c.home_for_mut(&k))))
+}
+
+fn screen_badge(number: usize, name: &str) -> String {
+    tr("Screen {} · Profile: {}").replacen("{}", &number.to_string(), 1).replacen("{}", name, 1)
+}
+
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
@@ -203,6 +243,9 @@ pub fn island_name(i: Island) -> &'static str {
 fn rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     let cfg = &st.cfg;
+    let monitor = l.ui.ctx.monitor;
+    let display = st.displays.iter().find(|d| d.id == monitor);
+    let screen = display.map(|d| d.key.clone()).unwrap_or_default();
     match p {
         Page::General => {
             l.section(tr("Basics"));
@@ -219,7 +262,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Profiles => {
             l.section(tr("Save current settings"));
             l.field(tr("Profile name"), "", Field::Profile, tr("Profile name"));
-            l.note(tr("Saves the bar and home panel as a profile. A profile with the same name is replaced."));
+            l.note(tr("Saves this screen's bar and home panel as a profile. A profile with the same name is replaced."));
             l.button(tr("Save profile"), "", tr("Save"), Act::Submit(Field::Profile));
             l.section(tr("Saved profiles"));
             if cfg.profiles.items.is_empty() {
@@ -235,8 +278,10 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Per-screen profiles"));
             l.note(tr("Each screen can use the current settings or a saved profile's bar and home panel."));
+            l.note(tr("Changes to the bar and home panel apply at once and are saved to the profile used by this screen."));
             for d in &st.displays {
-                let title = format!("{} {}{}", tr("Screen"), d.number, if d.primary { format!(" · {}", tr("Main screen")) } else { String::new() });
+                let here = if d.id == monitor { format!(" · {}", tr("This screen")) } else { String::new() };
+                let title = format!("{} {}{}{}", tr("Screen"), d.number, if d.primary { format!(" · {}", tr("Main screen")) } else { String::new() }, here);
                 let assigned = cfg.profiles.screens.get(&d.key);
                 let mut items = vec![(tr("Current settings").to_string(), assigned.is_none(), Act::AssignProfile(d.key.clone(), None))];
                 for name in cfg.profiles.items.keys() {
@@ -269,24 +314,25 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Bar => {
+            let bar = display.map_or(&cfg.bar, |d| cfg.bar_for(&d.key));
             l.section(tr("Position"));
-            l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
-            l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
+            l.pick(tr("Place on the screen"), "", picks_bar!(screen, bar.edge, edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.switch(tr("On every screen"), "", cfg.bar.all_screens, Act::Set(Rc::new(|c| c.bar.all_screens ^= true)));
             l.pick(
                 tr("Hide by itself"),
                 tr("Touch the edge of the screen to bring it back"),
-                picks!(cfg.bar.hide, bar.hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
+                picks_bar!(screen, bar.hide, hide; tr("Never") => Hide::Never, tr("When in the way") => Hide::Covered, tr("Always") => Hide::Always),
             );
-            match cfg.bar.hide {
-                Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
+            match bar.hide {
+                Hide::Never => l.switch(tr("Keep space for the bar"), tr("Maximised windows end above it"), bar.reserve_space, bar_act(&screen, |b| b.reserve_space ^= true)),
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             for i in Island::ALL.iter().copied().filter(|i| *i != Island::Apps) {
-                let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+                let on = bar.order.contains(&i);
+                l.switch(island_name(i), "", on, bar_act(&screen, move |b| if on { b.order.retain(|x| *x != i) } else { b.order.push(i) }));
             }
             l.section(tr("System tray"));
             let icons: Vec<usize> = st.tray.iter().enumerate().filter(|(_, t)| !t.hidden && !t.of_windows() && t.image.is_some()).map(|(i, _)| i).collect();
@@ -297,29 +343,31 @@ fn rows(l: &mut List, p: Page) {
                 let Some(key) = st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned() else { continue };
                 let t = &st.tray[i];
                 let label = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
-                let on = cfg.bar.order.contains(&Island::Tray) && (cfg.bar.tray_pins.is_empty() || cfg.bar.tray_pins.contains(&key));
+                let on = bar.order.contains(&Island::Tray) && (bar.tray_pins.is_empty() || bar.tray_pins.contains(&key));
                 l.switch(&label, tr("Show on the bar"), on, Act::TrayPin(key, !on));
             }
             l.section(tr("Apps"));
-            l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
-            l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
-            for id in &cfg.bar.hidden_apps {
+            l.switch(tr("Magnify icons"), "", bar.magnify, bar_act(&screen, |b| b.magnify ^= true));
+            l.switch(tr("Show names while pointing"), "", bar.labels, bar_act(&screen, |b| b.labels ^= true));
+            for id in &bar.hidden_apps {
                 let k = id.clone();
-                l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar.hidden_apps.retain(|x| *x != k))));
+                let s = screen.clone();
+                l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar_for_mut(&s).hidden_apps.retain(|x| *x != k))));
             }
             l.section(tr("Per-screen profiles"));
             l.button(tr("Per-screen profiles"), tr("Each screen can use the current settings or a saved profile's bar and home panel."), tr("Profiles"), Act::Open(What::Settings(Page::Profiles)));
         }
         Page::Home => {
+            let home = display.map_or(&cfg.home, |d| cfg.home_for(&d.key));
             l.section(tr("What the pill opens"));
-            l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
-            l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
-            l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
-            l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
-            l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
-            l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
+            l.switch(tr("Music"), "", home.media, home_act(&screen, |h| h.media ^= true));
+            l.switch(tr("Timer and focus"), "", home.timer, home_act(&screen, |h| h.timer ^= true));
+            l.switch(tr("Stash"), tr("Remembers what you copied"), home.stash, home_act(&screen, |h| h.stash ^= true));
+            l.switch(tr("To do"), "", home.todo, home_act(&screen, |h| h.todo ^= true));
+            l.switch(tr("Notifications"), "", home.notifications, home_act(&screen, |h| h.notifications ^= true));
+            l.switch(tr("Calendar"), "", home.calendar, home_act(&screen, |h| h.calendar ^= true));
             l.section(tr("Focus"));
-            l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
+            l.pick(tr("Length"), "", picks_home!(screen, home.focus_minutes, focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
         Page::Search => {
             l.section(tr("Search"));

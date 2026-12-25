@@ -317,6 +317,8 @@ pub struct Code {
 /// A screen shown in settings, with a key that survives a restart.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Display {
+    /// The monitor id of this run, as views see it.
+    pub id: isize,
     pub key: String,
     pub number: usize,
     pub primary: bool,

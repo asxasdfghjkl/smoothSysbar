@@ -446,6 +446,39 @@ impl Config {
         }
         &mut self.bar
     }
+    /// The home panel settings to change for a monitor, editing its assigned profile when it has one.
+    pub fn home_for_mut<'a>(&'a mut self, monitor: &str) -> &'a mut Home {
+        if let Some(name) = self.profiles.screens.get(monitor).cloned() {
+            if self.profiles.items.contains_key(&name) {
+                return &mut self.profiles.items.get_mut(&name).unwrap().home;
+            }
+        }
+        &mut self.home
+    }
+    /// The name of the saved profile a screen uses, if it has one.
+    pub fn profile_of(&self, monitor: &str) -> Option<&str> {
+        let name = self.profiles.screens.get(monitor)?;
+        self.profiles.items.contains_key(name).then_some(name.as_str())
+    }
+    /// Save the bar and home panel a screen uses under `name`; an existing profile is replaced.
+    pub fn save_profile_of(&mut self, monitor: &str, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() {
+            return false;
+        }
+        let profile = Profile { bar: self.bar_for(monitor).clone(), home: self.home_for(monitor).clone() };
+        self.profiles.items.insert(name.to_string(), profile);
+        true
+    }
+    /// Replace an existing profile with the bar and home panel a screen uses.
+    pub fn overwrite_profile_of(&mut self, monitor: &str, name: &str) -> bool {
+        if !self.profiles.items.contains_key(name) {
+            return false;
+        }
+        let profile = Profile { bar: self.bar_for(monitor).clone(), home: self.home_for(monitor).clone() };
+        self.profiles.items.insert(name.to_string(), profile);
+        true
+    }
     /// Save the current bar and home panel under `name`; an existing profile is replaced.
     pub fn save_profile(&mut self, name: &str) -> bool {
         let name = name.trim();
@@ -542,6 +575,30 @@ mod tests {
         assert!(!c.overwrite_profile("Missing"));
         assert!(c.remove_profile("Work"));
         assert_eq!(c.bar_for("\\\\.\\DISPLAY1").edge, Edge::Bottom);
+    }
+    #[test]
+    fn profile_edits_follow_the_screen() {
+        let mut c = Config::default();
+        assert!(c.save_profile("Work"));
+        assert!(c.assign_profile("\\\\.\\DISPLAY1", Some("Work")));
+        c.bar_for_mut("\\\\.\\DISPLAY1").magnify = false;
+        c.home_for_mut("\\\\.\\DISPLAY1").media = false;
+        assert!(!c.profiles.items["Work"].bar.magnify);
+        assert!(!c.profiles.items["Work"].home.media);
+        assert!(c.bar.magnify && c.home.media);
+        c.bar_for_mut("\\\\.\\DISPLAY2").magnify = false;
+        c.home_for_mut("\\\\.\\DISPLAY2").media = false;
+        assert!(!c.bar.magnify && !c.home.media);
+        assert_eq!(c.profile_of("\\\\.\\DISPLAY1"), Some("Work"));
+        assert_eq!(c.profile_of("\\\\.\\DISPLAY2"), None);
+        c.profiles.items.get_mut("Work").unwrap().bar.edge = Edge::Top;
+        assert!(c.save_profile_of("\\\\.\\DISPLAY1", " Copy "));
+        assert_eq!((c.profiles.items["Copy"].bar.edge, c.profiles.items["Copy"].bar.magnify), (Edge::Top, false));
+        c.bar_for_mut("\\\\.\\DISPLAY1").labels = false;
+        assert!(c.overwrite_profile_of("\\\\.\\DISPLAY1", "Copy"));
+        assert!(!c.profiles.items["Copy"].bar.labels);
+        assert!(!c.overwrite_profile_of("\\\\.\\DISPLAY1", "Missing"));
+        assert!(!c.save_profile_of("\\\\.\\DISPLAY1", " "));
     }
     #[test]
     fn tray_pins_belong_to_the_tray_island() {
