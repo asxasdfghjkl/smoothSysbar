@@ -944,6 +944,17 @@ mod tests {
     }
 
     #[test]
+    fn a_single_window_still_gets_a_preview_panel() {
+        let st = example();
+        let ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1 };
+        let what = What::Windows("Player".into());
+        assert!(!st.windows_on("Player", 1).is_empty());
+        let (w, h) = size(&st, ctx, &what);
+        assert_eq!(w, 256.0);
+        assert!((196.0..=196.0 + TRANSPORT).contains(&h));
+    }
+
+    #[test]
     fn preview_reserves_one_row_per_app_and_respects_screen_height() {
         let mut st = example();
         let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1 };

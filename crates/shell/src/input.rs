@@ -316,8 +316,12 @@ impl App {
         // Whoever has just called the bar is still looking for something, not pointing at it.
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
         let rest = if calling { 1000 } else { 450 };
+        // Any open window, even a single one, gets a preview.
         let windows = match &spot {
-            Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
+            Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => {
+                let monitor = hit.and_then(|(w, _, _)| self.index(w)).map(|n| self.screens[n].m.id);
+                monitor.filter(|m| !self.st.windows_on(id, *m).is_empty()).map(|_| id.clone())
+            }
             _ => None,
         };
         if self.soft {
@@ -358,7 +362,7 @@ impl App {
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
         let mon = self.screens[n].m.id;
         if let (Act::App(id), Slot::Bar(_)) = (&s.act, slot) {
-            if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
+            if !self.st.windows_on(id, mon).is_empty() {
                 if self.soft || self.shown.panel.is_none() {
                     self.open_soft(What::Windows(id.clone()), mon, r);
                 }
