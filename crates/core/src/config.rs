@@ -650,10 +650,6 @@ impl Config {
 fn repair_bar(bar: &mut Bar) {
     let mut seen = std::collections::HashSet::new();
     bar.order.retain(|i| seen.insert(*i));
-    // Only the apps stay in the bar. Status and Pill can be switched off like the other islands.
-    if !bar.order.contains(&Island::Apps) {
-        bar.order.push(Island::Apps);
-    }
     // Pinned tray icons only make sense while the System tray island is on the bar.
     if !bar.order.contains(&Island::Tray) {
         bar.tray_pins.clear();
@@ -787,7 +783,7 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Apps).count(), 1);
+        assert_eq!(c.bar.order, vec![Island::Cpu]);
         assert!(!c.bar.order.contains(&Island::Pill) && !c.bar.order.contains(&Island::Status));
         assert_eq!(Config::parse("not toml ["), Config::default());
     }
@@ -798,6 +794,13 @@ mod tests {
         c.repair();
         assert!(!c.bar.order.contains(&Island::Status) && !c.bar.order.contains(&Island::Pill));
         assert!(c.bar.order.contains(&Island::Apps));
+    }
+    #[test]
+    fn apps_can_be_switched_off() {
+        let mut c = Config::default();
+        c.bar.order.retain(|i| *i != Island::Apps);
+        c.repair();
+        assert!(!c.bar.order.contains(&Island::Apps));
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

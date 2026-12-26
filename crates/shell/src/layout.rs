@@ -22,17 +22,21 @@ pub fn islands(st: &State, bar: &Bar, sh: &Shared, ctx: &mut Ctx, grown: Option<
     let mut items: Vec<_> = order.iter().filter(|i| **i != Island::Tray || tray).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, bar, sh, *ctx, *i).0 } }).collect();
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
-    loop {
-        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
-        ctx.apps = fit_apps(n, bar::SLOT, least, room);
-        if ctx.apps >= n.min(4) && room >= least {
-            break;
+    if items.iter().any(|i| i.kind == Island::Apps) {
+        loop {
+            let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
+            let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
+            ctx.apps = fit_apps(n, bar::SLOT, least, room);
+            if ctx.apps >= n.min(4) && room >= least {
+                break;
+            }
+            // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
+            let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
+            let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
+            items.retain(|i| i.kind != out);
         }
-        // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
-        let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
-        items.retain(|i| i.kind != out);
+    } else {
+        ctx.apps = 0;
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, bar, sh, *ctx, Island::Apps).0;
@@ -167,6 +171,16 @@ mod tests {
         let v = islands(&st, &st.cfg.bar, &sh, &mut ctx, None);
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].0, Island::Apps);
+    }
+    #[test]
+    fn apps_can_be_left_off_the_bar() {
+        let sh = shared();
+        let mut st = screen(0.0, 0.0).1;
+        st.cfg.bar.order = vec![Island::Status, Island::Battery];
+        let mut ctx = screen(1920.0, 1080.0).0;
+        let v = islands(&st, &st.cfg.bar, &sh, &mut ctx, None);
+        assert!(v.iter().all(|i| i.0 != Island::Apps));
+        assert_eq!(ctx.apps, 0);
     }
     #[test]
     fn popovers_clear_the_bar_on_both_edges() {

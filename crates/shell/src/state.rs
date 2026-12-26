@@ -94,12 +94,13 @@ pub enum Page {
     Github,
     Battery,
     Tray,
+    Apps,
 }
 impl Page {
     /// Categories of the settings sidebar. Island settings are opened from their island instead.
     pub const ALL: [Page; 7] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Keys, Page::Privacy, Page::About];
     /// Every page, also the ones reached from islands; used for rendering views.
-    pub const EVERY: [Page; 15] = [
+    pub const EVERY: [Page; 16] = [
         Page::General,
         Page::Profiles,
         Page::Look,
@@ -113,6 +114,7 @@ impl Page {
         Page::Github,
         Page::Battery,
         Page::Tray,
+        Page::Apps,
         Page::Privacy,
         Page::About,
     ];
@@ -127,6 +129,7 @@ pub fn island_settings_page(i: Island) -> Option<Page> {
         Island::Github => Some(Page::Github),
         Island::Battery => Some(Page::Battery),
         Island::Tray => Some(Page::Tray),
+        Island::Apps => Some(Page::Apps),
         _ => None,
     }
 }

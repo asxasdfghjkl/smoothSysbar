@@ -34,6 +34,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Github => (g::CODE, "GitHub"),
         Page::Battery => (g::BATTERY[7], tr("Device battery")),
         Page::Tray => (g::APPS, tr("System tray")),
+        Page::Apps => (g::APPS, tr("Apps")),
     }
 }
 
@@ -358,7 +359,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
-            for i in Island::ALL.iter().copied().filter(|i| *i != Island::Apps) {
+            for i in Island::ALL.iter().copied() {
                 let on = bar.order.contains(&i);
                 let page = island_settings_page(i);
                 let act = bar_act(&screen, move |b| if on { b.order.retain(|x| *x != i) } else { b.order.push(i) });
@@ -367,6 +368,11 @@ fn rows(l: &mut List, p: Page) {
             if bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks_bar!(screen, bar.disk, disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
+            l.section(tr("Per-screen profiles"));
+            l.button(tr("Per-screen profiles"), tr("Each screen can use the current settings or a saved profile's bar and home panel."), tr("Profiles"), Act::Open(What::Settings(Page::Profiles)));
+        }
+        Page::Apps => {
+            let bar = display.map_or(&cfg.bar, |d| cfg.bar_for(&d.key));
             l.section(tr("Apps"));
             l.pick(
                 tr("Open apps"),
@@ -389,8 +395,6 @@ fn rows(l: &mut List, p: Page) {
                 let s = screen.clone();
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar_for_mut(&s).hidden_apps.retain(|x| *x != k))));
             }
-            l.section(tr("Per-screen profiles"));
-            l.button(tr("Per-screen profiles"), tr("Each screen can use the current settings or a saved profile's bar and home panel."), tr("Profiles"), Act::Open(What::Settings(Page::Profiles)));
         }
         Page::Home => {
             let home = display.map_or(&cfg.home, |d| cfg.home_for(&d.key));
