@@ -499,6 +499,8 @@ pub struct State {
     pub dragging: Option<String>,
     /// Height of Start's list to keep while that drag is going on.
     pub drag_total: Option<f32>,
+    /// Height of the Start panel itself to keep while dragging.
+    pub drag_height: Option<f32>,
     /// Which of them, in search, in that list and in the switcher.
     pub selected: usize,
     pub screen_day: i64,
@@ -585,6 +587,7 @@ impl State {
             sort: Sort::All,
             dragging: None,
             drag_total: None,
+            drag_height: None,
             selected: 0,
             screen_day: 0,
             wifi_ask: None,

@@ -143,8 +143,12 @@ impl App {
                         let (slot, place) = (*slot, *place);
                         self.hide_tip();
                         self.feel(n, slot, place, None);
+                        let bar = self.screens[n].bar_for(&self.st);
+                        let ctx = self.screens[n].ctx;
+                        let height = crate::views::start::size(&self.st, bar, ctx).1;
                         self.st.dragging = Some(key.clone());
                         self.st.drag_total = self.screens[n].surface(slot).and_then(|s| s.page.body_total());
+                        self.st.drag_height = Some(height);
                         self.grab = Grab::StartPin(key, slot, h);
                         self.drag_start_pin(n, slot, x, y);
                         self.dirty |= topic::VIEW;
@@ -523,6 +527,7 @@ impl App {
             Grab::StartPin(_, slot, win) => {
                 self.st.dragging = None;
                 self.st.drag_total = None;
+                self.st.drag_height = None;
                 if let Some(n) = self.index(win) {
                     self.drop_start_pin(n, slot);
                 } else {
@@ -687,6 +692,7 @@ impl App {
     fn drop_start_pin(&mut self, n: usize, slot: Slot) {
         self.st.dragging = None;
         self.st.drag_total = None;
+        self.st.drag_height = None;
         let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.page.release_body_item());
         self.dirty |= topic::VIEW;
     }

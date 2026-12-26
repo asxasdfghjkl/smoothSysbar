@@ -107,8 +107,10 @@ pub fn size(st: &State, bar: &Bar, ctx: Ctx) -> (f32, f32) {
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
     let list = pins + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    let list = if st.dragging.is_some() { st.drag_total.unwrap_or(list) } else { list };
-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+    let height = (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0);
+    // While dragging, the panel keeps the size it had so that its list is not rebuilt.
+    let height = if st.dragging.is_some() { st.drag_height.unwrap_or(height) } else { height };
+    (640.0, height)
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -520,5 +522,19 @@ mod tests {
         assert!(slots[0].x < slots[1].x && slots[0].y < slots[2].y);
         assert_eq!(preview_slots(frame, 1).len(), 1);
         assert_eq!(preview_slots(frame, 3).len(), 3);
+    }
+
+    #[test]
+    fn the_panel_keeps_its_height_while_dragging() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        let ids: Vec<String> = (0..8).map(|i| format!("a{i}")).collect();
+        st.cfg.bar.start_pins = Some(ids.clone());
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let before = size(&st, &st.cfg.bar.clone(), ctx);
+        st.dragging = Some(ids[0].clone());
+        st.drag_height = Some(before.1);
+        st.cfg.bar.start_pins = Some(ids[1..].to_vec());
+        assert_eq!(size(&st, &st.cfg.bar.clone(), ctx), before);
     }
 }
