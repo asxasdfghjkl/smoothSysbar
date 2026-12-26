@@ -31,6 +31,12 @@ pub struct Cx<'a> {
 }
 
 const TILE: f32 = 480.0;
+/// Pixel bounds of strip `i`: strip `i + 1` starts exactly where this one ends.
+fn strip_px(i: usize, total: f32, k: f32) -> (f32, f32) {
+    let top = (i as f32 * TILE * k).round();
+    let end = (((i + 1) as f32 * TILE).min(total) * k).round();
+    (top, (end - top).max(1.0))
+}
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
 
@@ -99,8 +105,10 @@ impl Body {
             if self.strips.contains_key(&i) && !again {
                 continue;
             }
-            let y = i as f32 * TILE;
-            let h = TILE.min(self.total - y).max(1.0);
+            let (top_px, h_px) = strip_px(i as usize, self.total, k);
+            let y = top_px / k;
+            // Whole pixels, without the rounding overlap that a fraction of a unit would add.
+            let h = ((h_px - 0.01).max(0.01)) / k;
             let fresh = !self.strips.contains_key(&i);
             if fresh {
                 self.strips.insert(i, cx.gfx.layer()?);
@@ -115,10 +123,9 @@ impl Body {
                 })
             })?;
             if fresh {
-                let top = (y * k).round();
-                l.visual.SetOffset(Vector3 { X: 0.0, Y: top, Z: 0.0 })?;
+                l.visual.SetOffset(Vector3 { X: 0.0, Y: top_px, Z: 0.0 })?;
                 if self.limit() > 0.0 {
-                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
+                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top_px, self.area.h * k, self.total * k, 26.0 * k)?;
                 }
                 kids.InsertAtBottom(&l.visual)?;
             }
@@ -832,5 +839,25 @@ impl Surface {
         let a = self.glass.tick(now).ok().flatten();
         let b = self.page.tick(now);
         self.old.iter().map(|o| o.1).chain(a).chain(b).min()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scrolled_strips_meet_on_whole_pixels_without_overlapping() {
+        for k in [1.0, 1.1, 1.14, 1.25, 1.5, 1.75] {
+            for total in [700.0, 960.0, 1000.0, 1234.5] {
+                let n = (total / TILE).ceil() as usize;
+                let mut end = 0.0;
+                for i in 0..n {
+                    let (top, h) = strip_px(i, total, k);
+                    assert_eq!(top, end, "strip {i} at {k}× for {total}");
+                    end = top + h;
+                }
+                assert_eq!(end, (total * k).round());
+            }
+        }
     }
 }
