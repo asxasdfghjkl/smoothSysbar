@@ -41,6 +41,8 @@ pub enum Grab {
     App(String, isize),
     /// A tray icon being moved along the System tray island.
     Tray(String, isize),
+    /// A tray icon being moved about the System tray panel.
+    TrayPanel(String, isize),
     /// A pinned item being moved between Start's pinned groups.
     StartPin(String, Slot, isize),
     /// An island being moved up or down in Settings → Bar → Islands.
@@ -142,6 +144,13 @@ impl App {
                         self.grab = Grab::Tray(key, h);
                         self.drag_tray(n, x);
                     }
+                    (Slot::Pop, Some(key)) if far > APP_DRAG && matches!(self.panel(), Some(What::Widget(Island::Tray))) => {
+                        let place = *place;
+                        self.hide_tip();
+                        self.feel(n, Slot::Pop, place, None);
+                        self.grab = Grab::TrayPanel(key, h);
+                        self.drag_tray_panel(n, x, y);
+                    }
                     (slot, Some(key)) if far > APP_DRAG && matches!(self.panel(), Some(What::Settings(Page::Bar))) && crate::views::settings::parse_island_drag_key(&key).is_some() => {
                         let (slot, place) = (*slot, *place);
                         self.hide_tip();
@@ -214,6 +223,7 @@ impl App {
             }
             Grab::App(..) => self.drag_app(n, x),
             Grab::Tray(..) => self.drag_tray(n, x),
+            Grab::TrayPanel(..) => self.drag_tray_panel(n, x, y),
             Grab::StartPin(_, slot, _) => {
                 let slot = *slot;
                 self.drag_start_pin(n, slot, x, y);
@@ -524,6 +534,7 @@ impl App {
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Tray(..) => self.drop_tray(n),
+            Grab::TrayPanel(..) => self.drop_tray_panel(n),
             Grab::StartPin(_, slot, _) => {
                 if let Some(s) = self.screens[n].surface(slot) {
                     self.st.drag_at = Some((x - s.rect.x, y - s.rect.y));
@@ -564,6 +575,14 @@ impl App {
                     self.drop_tray(n);
                 }
             }
+            Grab::TrayPanel(_, win) => match self.index(win) {
+                Some(n) => self.drop_tray_panel(n),
+                None => {
+                    self.st.dragging = None;
+                    self.st.drag_at = None;
+                    self.dirty |= topic::VIEW;
+                }
+            },
             Grab::StartPin(_, slot, win) => {
                 if let Some(n) = self.index(win) {
                     self.drop_start_pin(n, slot);
@@ -780,6 +799,48 @@ impl App {
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
         self.dirty |= topic::VIEW;
+    }
+    fn drop_tray_panel(&mut self, n: usize) {
+        self.st.dragging = None;
+        self.st.drag_at = None;
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Pop, |_, s| s.page.held = None);
+        self.dirty |= topic::VIEW;
+    }
+    fn drag_tray_panel(&mut self, n: usize, x: f32, y: f32) {
+        let Grab::TrayPanel(key, _) = &self.grab else { return };
+        let key = key.clone();
+        let (entries, at, scale, screen) = {
+            let Some(s) = self.screens[n].surface(Slot::Pop).filter(|s| s.what == What::Widget(Island::Tray)) else { return };
+            let entries: Vec<(String, f32, f32)> = s
+                .page
+                .order()
+                .into_iter()
+                .filter_map(|p| {
+                    let k = s.page.spot(p)?.drag.clone()?;
+                    let r = s.page.place(p)?;
+                    Some((k, r.cx(), r.cy()))
+                })
+                .collect();
+            (entries, (x - s.rect.x, y - s.rect.y), self.screens[n].scale, self.screens[n].key.clone())
+        };
+        self.st.dragging = Some(key.clone());
+        self.st.drag_at = Some(at);
+        self.dirty |= topic::VIEW;
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Pop, |_, s| {
+            s.page.held = Some(crate::views::widgets::TRAY_GHOST.to_string());
+            let _ = s.page.carry_at(crate::views::widgets::TRAY_GHOST, at.0, at.1, scale);
+        });
+        let Some(from) = entries.iter().position(|e| e.0 == key) else { return };
+        let dist = |e: &(String, f32, f32)| (e.1 - at.0).powi(2) + (e.2 - at.1).powi(2);
+        let Some((to, _)) = entries.iter().enumerate().min_by(|(_, a), (_, b)| dist(a).total_cmp(&dist(b))) else { return };
+        if to == from {
+            return;
+        }
+        let target = entries[to].0.clone();
+        let mut order = crate::views::bar::tray_keys_in_order(&self.st, self.screens[n].bar_for(&self.st));
+        let (Some(a), Some(b)) = (order.iter().position(|k| *k == key), order.iter().position(|k| *k == target)) else { return };
+        move_item(&mut order, a, b);
+        self.set(move |c| c.bar_for_mut(&screen).tray_order = order);
     }
 
     fn drop_start_pin(&mut self, n: usize, slot: Slot) {

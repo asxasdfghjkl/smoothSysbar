@@ -14,6 +14,10 @@ use std::rc::Rc;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
+/// The slot left behind by a tray icon while it is being dragged in the System tray panel.
+const TRAY_PLACEHOLDER: &str = "tray-placeholder";
+/// The tray icon following the pointer during that drag.
+pub const TRAY_GHOST: &str = "tray-ghost";
 /// The quick choices of limits at the top of the AI panel.
 const CHECKS: f32 = 38.0;
 const TRANSPORT: f32 = 44.0;
@@ -230,21 +234,39 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Tray => {
             let bar = st.displays.iter().find(|d| d.id == ui.ctx.monitor).map_or(&st.cfg.bar, |d| st.cfg.bar_for(&d.key));
             let icons = unpinned_tray(st, bar);
-            title(ui, &mut a, tr("System tray"), &plural(icons.len() as u64, "icon", "icons", ["ikona", "ikony", "ikon"], "個圖示"));
+            let mut h = a.cut_top(24.0);
+            a.cut_top(6.0);
+            ui.icon_button(h.cut_right(30.0).center(28.0, 28.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Tray)));
+            ui.text(tr("System tray"), h, 15.0, 600, c.text);
             if icons.is_empty() {
                 ui.empty(a, g::APPS, tr("No icons in the background"), "");
                 return;
             }
             let cols = icons.len().min(6);
+            let dragging = st.dragging.clone();
             for row in icons.chunks(cols) {
                 for (i, r) in row.iter().zip(a.cut_top(42.0).columns(cols, 0.0)) {
                     let t = &st.tray[*i];
+                    let key = st.tray_keys.get(*i).filter(|k| !k.is_empty()).cloned();
                     let q = r.center(38.0, 38.0);
                     let tip = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
                     let s = ui.spot(q, &tip, 11.0, Act::Tray(*i));
                     s.alt = Act::TrayMenu(*i);
                     s.tip = Some(tip);
-                    ui.picture(&IconRef::File(format!("tray:{i}")), q.center(20.0, 20.0));
+                    s.drag = key.clone();
+                    let pic = format!("tray:{i}");
+                    s.pic = Some(pic.clone());
+                    if key.as_deref().is_some_and(|k| dragging.as_deref() == Some(k)) {
+                        ui.out.sprites.push(Sprite { key: TRAY_PLACEHOLDER.into(), r: q, draw: Drawn::Placeholder, magnify: false });
+                        continue;
+                    }
+                    ui.out.sprites.push(Sprite { key: pic.clone(), r: q.center(20.0, 20.0), draw: tray_drawn(st, &pic), magnify: false });
+                }
+            }
+            if let (Some(key), Some((x, y))) = (dragging.as_deref(), st.drag_at) {
+                if let Some(i) = st.tray_keys.iter().position(|k| k == key) {
+                    let pic = format!("tray:{i}");
+                    ui.out.sprites.push(Sprite { key: TRAY_GHOST.into(), r: rect(x - 14.0, y - 14.0, 28.0, 28.0), draw: tray_drawn(st, &pic), magnify: false });
                 }
             }
         }
@@ -418,6 +440,13 @@ fn share(v: f32) -> String {
         s
     }
 }
+fn tray_drawn(st: &State, key: &str) -> Drawn {
+    match st.icon(key) {
+        Some(b) => Drawn::Icon(b, 1.0),
+        None => Drawn::Letter(String::new()),
+    }
+}
+
 fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
     let (st, c) = (ui.st, ui.c);
     ui.text(if memory { tr("Takes the most memory") } else { tr("Works the hardest") }, a.cut_top(28.0), 12.5, 600, c.dim);

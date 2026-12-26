@@ -27,7 +27,7 @@ shell    state, views, input, and the loop that ties them together
 
 ## Dragging inside panels
 
-Every drag-and-drop list follows the same pattern: the dragged item leaves an accent-outlined placeholder at the slot where it will land, an unclipped ghost of the item follows the pointer above the panel (held on the page so it does not lag behind a spring), and the other items are sprites that glide to their new positions with the follow spring only while the drag is active. Dropping settles the item into the placeholder. This applies to Start's pinned items, named group cards, group popup items and the Settings → Bar → Islands list; bar apps and pinned tray icons follow the pointer while their neighbours glide in the same spirit. New draggable lists must reuse this placeholder + ghost + displacement animation pattern rather than only reordering live.
+Every drag-and-drop list follows the same pattern: the dragged item leaves an accent-outlined placeholder at the slot where it will land, an unclipped ghost of the item follows the pointer above the panel (held on the page so it does not lag behind a spring), and the other items are sprites that glide to their new positions with the follow spring only while the drag is active. Dropping settles the item into the placeholder. This applies to Start's pinned items, named group cards, group popup items, the Settings → Bar → Islands list and the System tray panel's icons; bar apps and pinned tray icons follow the pointer while their neighbours glide in the same spirit. New draggable lists must reuse this placeholder + ghost + displacement animation pattern rather than only reordering live.
 
 ## One screen
 
@@ -286,7 +286,7 @@ The settings sidebar keeps only global categories (General, Profiles, Appearance
 survive restarts. `Island::Tray` paints those icons as sprites on the bar, so the one being dragged follows the pointer and the others glide to their new order; while the island is on and no pins are saved, all
 background icons show there. While the System tray island is on, Quick settings leaves "In the background" out entirely;
 with the island off, the status panel lists every background icon there. The pin button beside that heading opens
-Settings → System tray, whose switches move icons to and from the bar. Switching off the System tray island clears its pins.
+Settings → System tray, whose switches move icons to and from the bar. The System tray panel lists the unpinned icons in a grid; dragging one reorders them (saved in `bar.tray_order`) with a placeholder in its slot, a ghost icon under the pointer and the other icons gliding aside, and its top-right gear opens Settings → System tray. Switching off the System tray island clears its pins.
 
 ## Sound
 
