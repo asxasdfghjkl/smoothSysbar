@@ -90,6 +90,7 @@ pub enum Page {
     /// Settings behind the gear of an island's own panel.
     Home,
     Time,
+    Cpu,
     Ai,
     Weather,
     Github,
@@ -101,13 +102,14 @@ impl Page {
     /// Categories of the settings sidebar. Island settings are opened from their island instead.
     pub const ALL: [Page; 7] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Keys, Page::Privacy, Page::About];
     /// Every page, also the ones reached from islands; used for rendering views.
-    pub const EVERY: [Page; 15] = [
+    pub const EVERY: [Page; 16] = [
         Page::General,
         Page::Profiles,
         Page::Look,
         Page::Bar,
         Page::Home,
         Page::Time,
+        Page::Cpu,
         Page::Keys,
         Page::Ai,
         Page::Weather,
@@ -125,6 +127,7 @@ pub fn island_settings_page(i: Island) -> Option<Page> {
     match i {
         Island::Pill => Some(Page::Home),
         Island::Status => Some(Page::Weather),
+        Island::Cpu => Some(Page::Cpu),
         Island::Ai => Some(Page::Ai),
         Island::Github => Some(Page::Github),
         Island::Battery => Some(Page::Battery),
@@ -450,6 +453,8 @@ pub struct State {
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
+    pub cpu_temp: VecDeque<f32>,
+    pub cpu_power: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
 
@@ -553,6 +558,8 @@ impl State {
             in_use: Default::default(),
             stats: Default::default(),
             cpu: Default::default(),
+            cpu_temp: Default::default(),
+            cpu_power: Default::default(),
             traffic: Default::default(),
             top: vec![],
             notes: vec![],

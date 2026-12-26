@@ -31,6 +31,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::About => (g::INFO, tr("About")),
         Page::Home => (g::HOME, tr("Home")),
         Page::Time => (g::TIMER, tr("Time")),
+        Page::Cpu => (g::CPU, tr("Processor")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Weather => (g::SUN, tr("Weather")),
         Page::Github => (g::CODE, "GitHub"),
@@ -455,8 +456,12 @@ fn rows(l: &mut List, p: Page) {
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar_for_mut(&s).hidden_apps.retain(|x| *x != k))));
             }
             l.section(tr("Start"));
-            l.note(tr("These settings apply to every screen."));
-            l.pick(tr("Alignment"), "", picks!(cfg.search.start_align, search.start_align; tr("Centered") => StartAlign::Center, tr("Left aligned to Start") => StartAlign::Left));
+            l.pick(
+                tr("Alignment"),
+                tr("Saved with this screen's profile"),
+                picks_bar!(screen, bar.start_align, start_align; tr("Centered") => StartAlign::Center, tr("Left aligned to Start") => StartAlign::Left),
+            );
+            l.note(tr("Start and search settings other than alignment apply to every screen."));
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
             l.section(tr("Search"));
@@ -476,6 +481,11 @@ fn rows(l: &mut List, p: Page) {
             l.switch(tr("Stash"), tr("Remembers what you copied"), home.stash, home_act(&screen, |h| h.stash ^= true));
             l.switch(tr("To do"), "", home.todo, home_act(&screen, |h| h.todo ^= true));
             l.switch(tr("Notifications"), "", home.notifications, home_act(&screen, |h| h.notifications ^= true));
+            l.pick(
+                tr("Minimum height"),
+                tr("Keeps the list tall enough when it is empty"),
+                picks_home!(screen, home.min_height, min_height; "120 px" => 120.0, "160 px" => 160.0, "200 px" => 200.0, "240 px" => 240.0),
+            );
             l.section(tr("Notifications"));
             l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
             l.toggle(tr("Show in the pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
@@ -520,6 +530,16 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.field(tr("Add a calendar"), tr("Private .ics address, or a public Google Calendar link or ID"), Field::Calendar, "https://… or Google Calendar ID");
+        }
+        Page::Cpu => {
+            l.section(tr("Processor"));
+            l.note(tr("These settings apply to every screen."));
+            l.toggle(tr("Show chart"), "", cfg.cpu.chart, |c| c.cpu.chart ^= true);
+            l.toggle(tr("Show temperature"), "", cfg.cpu.temp, |c| c.cpu.temp ^= true);
+            l.toggle(tr("Show temperature chart"), "", cfg.cpu.temp_chart, |c| c.cpu.temp_chart ^= true);
+            l.toggle(tr("Show power"), "", cfg.cpu.power, |c| c.cpu.power ^= true);
+            l.toggle(tr("Show power chart"), "", cfg.cpu.power_chart, |c| c.cpu.power_chart ^= true);
+            l.note(tr("Temperature and power appear when Windows exposes the sensors."));
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));

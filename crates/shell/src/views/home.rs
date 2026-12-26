@@ -57,11 +57,11 @@ fn notes_height(st: &State) -> f32 {
             EMPTY_TODO
         }
     } else {
-        st.notes.len() as f32 * 62.0 + 36.0
+        st.notes.len() as f32 * 62.0 + 8.0
     }
 }
 fn overview_height(st: &State, home: &Home) -> f32 {
-    let mut h = EMPTY_TODO;
+    let mut h = EMPTY_TODO.max(home.min_height);
     if home.todo {
         h = h.max(todo_height(st));
     }
@@ -71,7 +71,7 @@ fn overview_height(st: &State, home: &Home) -> f32 {
     h
 }
 fn visible_height(st: &State, home: &Home) -> f32 {
-    overview_height(st, home).clamp(EMPTY_TODO, 320.0)
+    overview_height(st, home).min(320.0)
 }
 pub fn size(st: &State, home: &Home, ctx: Ctx) -> (f32, f32) {
     let h = home;
@@ -147,6 +147,13 @@ pub fn draw(ui: &mut Ui) {
             if let Some(r) = rt {
                 let n = st.unread();
                 let title = if n > 0 { format!("{}  {n}", tr("Notifications")) } else { tr("Notifications").to_string() };
+                let mut r = r;
+                if !st.notes.is_empty() {
+                    let w = (ui.p.measure(tr("Clear everything"), 11.5, 600) + 25.0).min(r.w * 0.55);
+                    let b = rect(r.right() - w, r.y + 1.0, w, 26.0);
+                    ui.button(b, None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
+                    r.cut_right(w + 4.0);
+                }
                 ui.text(&title, r.inset(4.0, 0.0), 13.0, 600, c.dim);
             }
             let foot = if ui.home.todo {
@@ -328,7 +335,6 @@ fn notes_body(ui: &mut Ui, a: &mut Rect) {
         let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
         ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
     }
-    ui.button(rect(a.cx() - 85.0, a.y + 4.0, 170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
 }
 
 pub fn body(ui: &mut Ui) {

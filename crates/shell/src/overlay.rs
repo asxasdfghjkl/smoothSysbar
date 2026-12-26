@@ -402,7 +402,7 @@ impl Overlay {
                 What::Menu(_) => layout::at(bar, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(bar, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
-                What::Start if st.cfg.search.start_align == StartAlign::Left => layout::above_left(bar, cx.ctx, p.from, s, 10.0),
+                What::Start if bar.start_align == StartAlign::Left => layout::above_left(bar, cx.ctx, p.from, s, 10.0),
                 What::Start => layout::above(bar, cx.ctx, p.from, s, 10.0),
                 w if bar.floating_panels && panel_owner(w).is_some() => layout::popover(bar, st, cx.ctx, p.from, s),
                 _ => layout::above(bar, cx.ctx, p.from, s, 10.0),

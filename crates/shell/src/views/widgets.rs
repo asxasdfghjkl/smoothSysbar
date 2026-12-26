@@ -31,7 +31,8 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Memory => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Cpu => (340.0, cpu_height(st).min(max)),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { CHECKS + plans_height(st) - 10.0 }).min(max).min(620.0)),
@@ -101,17 +102,38 @@ pub fn draw(ui: &mut Ui, w: &What) {
             top(ui, a, true);
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), "");
-            let mut r = a.cut_top(80.0);
-            a.cut_top(12.0);
-            ui.card(r);
-            r = r.inset(14.0, 12.0);
-            ui.text(&percent(st.stats.cpu), r.cut_left(86.0), 26.0, 600, c.text);
+            let mut h = a.cut_top(24.0);
+            a.cut_top(6.0);
+            ui.icon_button(h.cut_right(30.0).center(28.0, 28.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Cpu)));
+            ui.text(tr("Processor"), h, 15.0, 600, c.text);
             let mut h: Vec<f32> = st.cpu.iter().copied().collect();
             while h.len() < 60 {
                 h.insert(0, 0.0);
             }
-            ui.p.chart(r, &h, 2.0, load_color(&c, st.stats.cpu), true);
+            let usage_chart = st.cfg.cpu.chart.then_some((h.as_slice(), load_color(&c, st.stats.cpu)));
+            metric_card(ui, &mut a, &percent(st.stats.cpu), tr("in use"), c.text, usage_chart);
+            if st.cfg.cpu.temp {
+                if let Some(t) = st.stats.temp {
+                    let col = if t >= 85.0 {
+                        c.bad
+                    } else if t >= 70.0 {
+                        c.warn
+                    } else {
+                        c.text
+                    };
+                    let h = series(&st.cpu_temp, 100.0, t / 100.0);
+                    let chart = st.cfg.cpu.temp_chart.then_some((h.as_slice(), if t >= 70.0 { col } else { c.accent }));
+                    metric_card(ui, &mut a, &format!("{t:.0}°C"), tr("Temperature"), col, chart);
+                }
+            }
+            if st.cfg.cpu.power {
+                if let Some(w) = st.stats.power {
+                    let peak = st.cpu_power.iter().copied().fold(100.0f32, f32::max) * 1.1;
+                    let h = series(&st.cpu_power, peak, w / peak);
+                    let chart = st.cfg.cpu.power_chart.then_some((h.as_slice(), c.accent));
+                    metric_card(ui, &mut a, &format!("{w:.0} W"), tr("Power draw"), c.text, chart);
+                }
+            }
             top(ui, a, false);
         }
         Island::Network => {
@@ -205,6 +227,36 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         _ => {}
+    }
+}
+
+fn cpu_height(st: &State) -> f32 {
+    let extra = (st.cfg.cpu.temp && st.stats.temp.is_some()) as u8 as f32 + (st.cfg.cpu.power && st.stats.power.is_some()) as u8 as f32;
+    PAD * 2.0 + 30.0 + 80.0 + 12.0 + 28.0 + 6.0 + TOP as f32 * 38.0 + extra * 92.0
+}
+
+fn series(history: &std::collections::VecDeque<f32>, scale: f32, fallback: f32) -> Vec<f32> {
+    let mut out: Vec<f32> = history.iter().map(|v| (v / scale).clamp(0.0, 1.0)).collect();
+    if out.is_empty() {
+        out.push(fallback.clamp(0.0, 1.0));
+    }
+    while out.len() < 60 {
+        out.insert(0, out[0]);
+    }
+    out.truncate(60);
+    out
+}
+
+fn metric_card(ui: &mut Ui, a: &mut Rect, value: &str, label: &str, color: smooth_core::color::Color, chart: Option<(&[f32], smooth_core::color::Color)>) {
+    let r = a.cut_top(80.0);
+    a.cut_top(12.0);
+    ui.card(r);
+    let mut q = r.inset(14.0, 12.0);
+    let left = q.cut_left(104.0);
+    ui.text(value, rect(left.x, left.y + 4.0, left.w, 32.0), 24.0, 600, color);
+    ui.text(label, rect(left.x, left.y + 36.0, left.w, 16.0), 11.0, 400, ui.c.dim);
+    if let Some((values, col)) = chart {
+        ui.p.chart(q, values, 2.0, col, true);
     }
 }
 

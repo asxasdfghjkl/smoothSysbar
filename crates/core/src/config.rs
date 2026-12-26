@@ -154,6 +154,7 @@ pub struct Config {
     pub home: Home,
     pub weather: WeatherCfg,
     pub search: SearchCfg,
+    pub cpu: CpuCfg,
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
@@ -208,6 +209,8 @@ pub struct Bar {
     pub apps_on: AppsOn,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
+    /// How Start lines up above its button; saved with the bar profile.
+    pub start_align: StartAlign,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -262,6 +265,18 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    /// Smallest height of the to-do and notifications list, in interface units.
+    pub min_height: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CpuCfg {
+    pub chart: bool,
+    pub temp: bool,
+    pub temp_chart: bool,
+    pub power: bool,
+    pub power_chart: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -279,8 +294,6 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
-    /// Center the Start menu over the Start button, or start it at the button's left edge.
-    pub start_align: StartAlign,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -409,6 +422,7 @@ impl Default for Bar {
             shown: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: true,
+            start_align: StartAlign::Center,
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
@@ -430,7 +444,12 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, min_height: 160.0 }
+    }
+}
+impl Default for CpuCfg {
+    fn default() -> Self {
+        Self { chart: true, temp: true, temp_chart: true, power: true, power_chart: true }
     }
 }
 impl Default for WeatherCfg {
@@ -440,7 +459,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, start_align: StartAlign::Center }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
@@ -528,6 +547,7 @@ impl Config {
             home: section(&t, "home"),
             weather: section(&t, "weather"),
             search: section(&t, "search"),
+            cpu: section(&t, "cpu"),
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
@@ -535,6 +555,23 @@ impl Config {
             battery: section(&t, "battery"),
             profiles: section(&t, "profiles"),
         };
+        // Older files kept one Start alignment under [search]; it now lives in each bar/profile.
+        let legacy_align = t.get("search").and_then(|s| s.get("start_align")).cloned().and_then(|v| v.try_into::<StartAlign>().ok());
+        if let Some(align) = legacy_align {
+            let explicit = |value: Option<&toml::Value>| value.and_then(|v| v.get("start_align")).is_some();
+            if !explicit(t.get("bar")) {
+                c.bar.start_align = align;
+            }
+            if let Some(items) = t.get("profiles").and_then(|p| p.get("items")).and_then(|v| v.as_table()) {
+                for (name, p) in items {
+                    if let Some(profile) = c.profiles.items.get_mut(name) {
+                        if !explicit(p.get("bar")) {
+                            profile.bar.start_align = align;
+                        }
+                    }
+                }
+            }
+        }
         c.repair();
         c
     }
@@ -676,6 +713,7 @@ fn repair_bar(bar: &mut Bar) {
 }
 fn repair_home(home: &mut Home) {
     home.focus_minutes = home.focus_minutes.clamp(1, 240);
+    home.min_height = if home.min_height.is_finite() { home.min_height.clamp(80.0, 320.0) } else { 160.0 };
 }
 
 #[cfg(test)]
@@ -743,6 +781,35 @@ mod tests {
         c.battery.all_on_bar = true;
         c.battery.hide_names = true;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn start_alignment_is_saved_with_the_profile_and_migrates_the_old_global_value() {
+        use crate::config::StartAlign;
+        let mut c = Config::default();
+        c.bar.start_align = StartAlign::Left;
+        assert!(c.save_profile("Left"));
+        c.bar.start_align = StartAlign::Center;
+        assert!(c.save_profile("Center"));
+        assert_eq!(c.profiles.items["Left"].bar.start_align, StartAlign::Left);
+        assert_eq!(c.profiles.items["Center"].bar.start_align, StartAlign::Center);
+        let old = Config::parse("[search]\nstart_align = \"left\"\n");
+        assert_eq!(old.bar.start_align, StartAlign::Left);
+        let explicit = Config::parse("[search]\nstart_align = \"left\"\n[bar]\nstart_align = \"center\"\n");
+        assert_eq!(explicit.bar.start_align, StartAlign::Center);
+        let migrated = Config::parse("[search]\nstart_align = \"left\"\n[profiles.items.Sub.bar]\nedge = \"bottom\"\n");
+        assert_eq!(migrated.profiles.items["Sub"].bar.start_align, StartAlign::Left);
+    }
+    #[test]
+    fn home_minimum_height_and_cpu_panel_options_round_trip() {
+        let c = Config::default();
+        assert_eq!((c.home.min_height, c.cpu.chart, c.cpu.temp, c.cpu.power), (160.0, true, true, true));
+        let mut c = c;
+        c.home.min_height = 240.0;
+        c.cpu.temp_chart = false;
+        let text = toml::to_string_pretty(&c).unwrap();
+        let back = Config::parse(&text);
+        assert_eq!((back.home.min_height, back.cpu.temp_chart), (240.0, false));
+        assert_eq!(Config::parse("[home]\nmin_height = 9999\n").home.min_height, 320.0);
     }
     #[test]
     fn profiles_save_switch_and_apply_to_a_screen() {

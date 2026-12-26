@@ -914,6 +914,18 @@ impl App {
             }
             Msg::Stats(s, top) => {
                 st.cpu.push_back(s.cpu);
+                if let Some(t) = s.temp {
+                    st.cpu_temp.push_back(t);
+                    while st.cpu_temp.len() > 60 {
+                        st.cpu_temp.pop_front();
+                    }
+                }
+                if let Some(p) = s.power {
+                    st.cpu_power.push_back(p);
+                    while st.cpu_power.len() > 60 {
+                        st.cpu_power.pop_front();
+                    }
+                }
                 st.traffic.push_back((s.down as f32, s.up as f32));
                 while st.cpu.len() > 60 {
                     st.cpu.pop_front();

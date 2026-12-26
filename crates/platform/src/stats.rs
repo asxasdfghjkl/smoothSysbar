@@ -6,6 +6,7 @@ use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Ioctl::*;
+use windows::Win32::System::Performance::*;
 use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::Threading::*;
@@ -24,6 +25,10 @@ pub struct Disk {
 pub struct Stats {
     /// 0–1.
     pub cpu: f32,
+    /// Processor package temperature in degrees Celsius, when the system exposes one.
+    pub temp: Option<f32>,
+    /// Processor package power in watts, when the system exposes one.
+    pub power: Option<f32>,
     pub mem_used: u64,
     pub mem_total: u64,
     pub disks: Vec<Disk>,
@@ -46,6 +51,106 @@ pub struct Sampler {
     drives: std::collections::HashMap<u32, (i64, i64)>,
     per_process: std::collections::HashMap<u32, u64>,
     process_total: u64,
+    pdh: Option<Pdh>,
+    pdh_started: bool,
+}
+
+struct Pdh {
+    query: PDH_HQUERY,
+    temp: Option<PDH_HCOUNTER>,
+    power: Option<PDH_HCOUNTER>,
+}
+
+impl Drop for Pdh {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = PdhCloseQuery(self.query);
+        }
+    }
+}
+
+fn pdh_add(query: PDH_HQUERY, path: &str) -> Option<PDH_HCOUNTER> {
+    let wide = HSTRING::from(path);
+    let mut counter = PDH_HCOUNTER::default();
+    unsafe { (PdhAddEnglishCounterW(query, PCWSTR(wide.as_ptr()), 0, &mut counter) == 0).then_some(counter) }
+}
+
+impl Pdh {
+    fn open() -> Option<Pdh> {
+        let mut query = PDH_HQUERY::default();
+        if unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &mut query) } != 0 {
+            return None;
+        }
+        let temp = pdh_add(query, r"\Thermal Zone Information(*)\High Precision Temperature");
+        let power = pdh_add(query, r"\Energy Meter(*)\Power");
+        if temp.is_none() && power.is_none() {
+            unsafe {
+                let _ = PdhCloseQuery(query);
+            }
+            return None;
+        }
+        Some(Pdh { query, temp, power })
+    }
+    fn read(&self) -> (Option<f32>, Option<f32>) {
+        if unsafe { PdhCollectQueryData(self.query) } != 0 {
+            return (None, None);
+        }
+        let temp = self.temp.and_then(read_temp);
+        let power = self.power.and_then(read_power);
+        (temp, power)
+    }
+}
+
+/// Every valid instance of a formatted counter as `(instance name, value)`.
+fn pdh_items(counter: PDH_HCOUNTER) -> Vec<(String, f64)> {
+    let (mut size, mut count) = (0u32, 0u32);
+    let status = unsafe { PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, None) };
+    if status != PDH_MORE_DATA && status != 0 || size == 0 {
+        return vec![];
+    }
+    let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+    let status = unsafe { PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, Some(buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W)) };
+    if status != 0 {
+        return vec![];
+    }
+    let items = buf.as_ptr() as *const PDH_FMT_COUNTERVALUE_ITEM_W;
+    let mut out = Vec::new();
+    for i in 0..count as usize {
+        let item = unsafe { *items.add(i) };
+        let status = item.FmtValue.CStatus;
+        if status != PDH_CSTATUS_VALID_DATA && status != PDH_CSTATUS_NEW_DATA {
+            continue;
+        }
+        let name = if item.szName.0.is_null() { String::new() } else { unsafe { item.szName.to_string() }.unwrap_or_default() };
+        let value = unsafe { item.FmtValue.Anonymous.doubleValue };
+        if value.is_finite() {
+            out.push((name, value));
+        }
+    }
+    out
+}
+
+fn read_temp(counter: PDH_HCOUNTER) -> Option<f32> {
+    // High Precision Temperature is in tenths of a kelvin.
+    pdh_items(counter).into_iter().find_map(|(_, v)| {
+        let c = (v / 10.0 - 273.15) as f32;
+        ((-20.0..=150.0).contains(&c)).then_some(c)
+    })
+}
+
+fn read_power(counter: PDH_HCOUNTER) -> Option<f32> {
+    // Energy Meter's Power counter is in milliwatts; use the package, not DRAM or per-core subdomains.
+    let items = pdh_items(counter);
+    let pick = items
+        .iter()
+        .find(|(name, _)| {
+            let n = name.to_ascii_lowercase();
+            (n.contains("pkg") || n.contains("package")) && !n.contains("dram") && !n.contains("_pp")
+        })
+        .or_else(|| items.iter().find(|(name, _)| name.eq_ignore_ascii_case("_total")))
+        .or_else(|| items.first())?;
+    let watts = (pick.1 / 1000.0) as f32;
+    (watts.is_finite() && (0.0..2000.0).contains(&watts)).then_some(watts)
 }
 
 fn ft(t: FILETIME) -> u64 {
@@ -80,7 +185,12 @@ impl Sampler {
         self.net = Some((rx, tx, now));
         let mut disks = disks();
         self.activity(&mut disks);
-        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks, down, up }
+        if !self.pdh_started {
+            self.pdh_started = true;
+            self.pdh = Pdh::open();
+        }
+        let (temp, power) = self.pdh.as_ref().map_or((None, None), Pdh::read);
+        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, temp, power, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks, down, up }
     }
 
     /// Partitions of one drive share its activity, as in Task Manager.

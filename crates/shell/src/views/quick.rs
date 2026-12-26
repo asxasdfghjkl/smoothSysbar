@@ -9,6 +9,7 @@ use smooth_platform::power::Mode;
 use std::rc::Rc;
 
 const W: f32 = 384.0;
+const SOUND_W: f32 = 760.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
 
@@ -45,12 +46,12 @@ fn mic_height(st: &State) -> f32 {
 
 fn sound_height(st: &State) -> f32 {
     let s = &st.sound;
-    let mut h = 28.0 + s.devices.len() as f32 * 44.0 + 12.0;
+    let mut right = 28.0 + s.devices.len() as f32 * 44.0;
     if !s.spatials.is_empty() {
-        h += 28.0 + (1 + s.spatials.len()) as f32 * 40.0 + 12.0;
+        right += 12.0 + 28.0 + (1 + s.spatials.len()) as f32 * 40.0;
     }
-    h += 28.0 + 4.0 + if s.sessions.is_empty() { 40.0 } else { s.sessions.len() as f32 * 56.0 };
-    h
+    let left = 28.0 + 4.0 + if s.sessions.is_empty() { 40.0 } else { s.sessions.len() as f32 * 56.0 };
+    left.max(right)
 }
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
@@ -65,7 +66,8 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Mic => (PAD * 2.0 + 48.0 + mic_height(st) + 8.0).min(440.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
-    (W, h.min(ctx.h - 24.0))
+    let w = if q == Quick::Sound { SOUND_W } else { W };
+    (w.min((ctx.w - 24.0).max(1.0)), h.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui, q: Quick) {
@@ -411,25 +413,27 @@ pub fn body(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Sound => {
-            ui.text(tr("Play through"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            let cols = a.columns(2, 20.0);
+            let mut left = cols[0];
+            let mut right = cols[1];
+            ui.text(tr("Apps"), left.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            left.cut_top(4.0);
+            sessions(ui, left);
+            ui.text(tr("Play through"), right.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
             for d in &st.sound.devices {
-                let r = a.cut_top(44.0).inset(0.0, 2.0);
+                let r = right.cut_top(44.0).inset(0.0, 2.0);
                 choice(ui, r, &d.name, d.id == st.sound.device, Act::Output(d.id.clone()));
             }
-            a.cut_top(12.0);
             if !st.sound.spatials.is_empty() {
-                ui.text(tr("Sound effects"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-                let r = a.cut_top(40.0).inset(0.0, 2.0);
+                right.cut_top(12.0);
+                ui.text(tr("Sound effects"), right.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+                let r = right.cut_top(40.0).inset(0.0, 2.0);
                 choice(ui, r, tr("Off"), st.sound.spatial.is_empty(), Act::Spatial(String::new()));
                 for sp in &st.sound.spatials {
-                    let r = a.cut_top(40.0).inset(0.0, 2.0);
+                    let r = right.cut_top(40.0).inset(0.0, 2.0);
                     choice(ui, r, &sp.name, sp.id == st.sound.spatial, Act::Spatial(sp.id.clone()));
                 }
-                a.cut_top(12.0);
             }
-            ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-            a.cut_top(4.0);
-            sessions(ui, a);
         }
         Quick::Mic => {
             if st.sound.inputs.is_empty() {
