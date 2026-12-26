@@ -91,6 +91,8 @@ pub enum Page {
     Home,
     Time,
     Cpu,
+    Gpu,
+    Memory,
     Ai,
     Weather,
     Github,
@@ -102,7 +104,7 @@ impl Page {
     /// Categories of the settings sidebar. Island settings are opened from their island instead.
     pub const ALL: [Page; 7] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Keys, Page::Privacy, Page::About];
     /// Every page, also the ones reached from islands; used for rendering views.
-    pub const EVERY: [Page; 16] = [
+    pub const EVERY: [Page; 18] = [
         Page::General,
         Page::Profiles,
         Page::Look,
@@ -110,6 +112,8 @@ impl Page {
         Page::Home,
         Page::Time,
         Page::Cpu,
+        Page::Gpu,
+        Page::Memory,
         Page::Keys,
         Page::Ai,
         Page::Weather,
@@ -128,6 +132,8 @@ pub fn island_settings_page(i: Island) -> Option<Page> {
         Island::Pill => Some(Page::Home),
         Island::Status => Some(Page::Weather),
         Island::Cpu => Some(Page::Cpu),
+        Island::Gpu => Some(Page::Gpu),
+        Island::Memory => Some(Page::Memory),
         Island::Ai => Some(Page::Ai),
         Island::Github => Some(Page::Github),
         Island::Battery => Some(Page::Battery),
@@ -455,6 +461,7 @@ pub struct State {
     pub cpu: VecDeque<f32>,
     pub cpu_temp: VecDeque<f32>,
     pub cpu_power: VecDeque<f32>,
+    pub mem_usage: VecDeque<f32>,
     /// Usage history of each GPU, in the order NVML reports them.
     pub gpu_usage: Vec<VecDeque<f32>>,
     pub traffic: VecDeque<(f32, f32)>,
@@ -562,6 +569,7 @@ impl State {
             cpu: Default::default(),
             cpu_temp: Default::default(),
             cpu_power: Default::default(),
+            mem_usage: Default::default(),
             gpu_usage: Default::default(),
             traffic: Default::default(),
             top: vec![],

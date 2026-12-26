@@ -17,7 +17,6 @@ const TOP: usize = 6;
 /// The quick choices of limits at the top of the AI panel.
 const CHECKS: f32 = 38.0;
 const TRANSPORT: f32 = 44.0;
-const GPU_CARD_H: f32 = 122.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -32,7 +31,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Memory => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Memory => (340.0, memory_height(st).min(max)),
             Island::Cpu => (340.0, cpu_height(st).min(max)),
             Island::Gpu => (360.0, gpu_height(st).min(max)),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
@@ -98,12 +97,35 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match i {
         Island::Memory => {
             let s = &st.stats;
+            let view = &st.cfg.memory.panel;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
-            title(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
-            big(ui, &mut a, v, tr("in use"));
-            top(ui, a, true);
+            let mut h = a.cut_top(24.0);
+            a.cut_top(6.0);
+            ui.icon_button(h.cut_right(30.0).center(28.0, 28.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Memory)));
+            h.cut_right(6.0);
+            let summary = match (view.used, view.total) {
+                (true, true) => format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)),
+                (true, false) => bytes(s.mem_used),
+                (false, true) => bytes(s.mem_total),
+                _ => String::new(),
+            };
+            if !summary.is_empty() {
+                let w = ui.p.measure(&summary, 12.5, 400) + 4.0;
+                ui.right(&summary, h.cut_right(w), 12.5, 400, c.dim);
+            }
+            ui.text(tr("Memory"), h, 15.0, 600, c.text);
+            let mut hist: Vec<f32> = st.mem_usage.iter().copied().collect();
+            while hist.len() < 60 {
+                hist.insert(0, 0.0);
+            }
+            let chart = view.chart.then_some(&hist[hist.len() - 60..]);
+            memory_card(ui, &mut a, v, chart);
+            if view.processes {
+                top(ui, a, true);
+            }
         }
         Island::Cpu => {
+            let view = &st.cfg.cpu.panel;
             let mut h = a.cut_top(24.0);
             a.cut_top(6.0);
             ui.icon_button(h.cut_right(30.0).center(28.0, 28.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Cpu)));
@@ -112,9 +134,9 @@ pub fn draw(ui: &mut Ui, w: &What) {
             while h.len() < 60 {
                 h.insert(0, 0.0);
             }
-            let usage_chart = st.cfg.cpu.chart.then_some((h.as_slice(), load_color(&c, st.stats.cpu)));
+            let usage_chart = view.usage_chart.then_some((h.as_slice(), load_color(&c, st.stats.cpu)));
             metric_card(ui, &mut a, &percent(st.stats.cpu), tr("in use"), c.text, usage_chart);
-            if st.cfg.cpu.temp {
+            if view.temp {
                 if let Some(t) = st.stats.temp {
                     let col = if t >= 85.0 {
                         c.bad
@@ -124,31 +146,36 @@ pub fn draw(ui: &mut Ui, w: &What) {
                         c.text
                     };
                     let h = series(&st.cpu_temp, 100.0, t / 100.0);
-                    let chart = st.cfg.cpu.temp_chart.then_some((h.as_slice(), if t >= 70.0 { col } else { c.accent }));
+                    let chart = view.temp_chart.then_some((h.as_slice(), if t >= 70.0 { col } else { c.accent }));
                     metric_card(ui, &mut a, &format!("{t:.0}°C"), tr("Temperature"), col, chart);
                 }
             }
-            if st.cfg.cpu.power {
+            if view.power {
                 if let Some(w) = st.stats.power {
                     let peak = st.cpu_power.iter().copied().fold(100.0f32, f32::max) * 1.1;
                     let h = series(&st.cpu_power, peak, w / peak);
-                    let chart = st.cfg.cpu.power_chart.then_some((h.as_slice(), c.accent));
+                    let chart = view.power_chart.then_some((h.as_slice(), c.accent));
                     metric_card(ui, &mut a, &format!("{w:.0} W"), tr("Power draw"), c.text, chart);
                 }
             }
             top(ui, a, false);
         }
         Island::Gpu => {
-            title(ui, &mut a, tr("Graphics"), "");
+            let mut h = a.cut_top(24.0);
+            a.cut_top(6.0);
+            ui.icon_button(h.cut_right(30.0).center(28.0, 28.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Gpu)));
+            ui.text(tr("Graphics"), h, 15.0, 600, c.text);
+            let view = &st.cfg.gpu.panel;
             if st.stats.gpus.is_empty() {
                 ui.empty(a, g::GPU, tr("No GPU found"), tr("An NVIDIA GPU with NVML is needed"));
             } else {
+                let card_h = gpu_card_height(view);
                 for (i, gpu) in st.stats.gpus.iter().enumerate() {
                     if i > 0 {
                         a.cut_top(10.0);
                     }
-                    let r = a.cut_top(GPU_CARD_H);
-                    gpu_card(ui, r, gpu, st.gpu_usage.get(i));
+                    let r = a.cut_top(card_h);
+                    gpu_card(ui, r, gpu, st.gpu_usage.get(i), view);
                 }
             }
         }
@@ -246,16 +273,27 @@ pub fn draw(ui: &mut Ui, w: &What) {
     }
 }
 
+fn gpu_card_height(view: &smooth_core::config::GpuView) -> f32 {
+    let mut h = 22.0 + 22.0;
+    if view.memory || view.temp || view.power {
+        h += 4.0 + 30.0;
+    }
+    if view.usage_chart {
+        h += 4.0 + 40.0;
+    }
+    h
+}
+
 fn gpu_height(st: &State) -> f32 {
     let n = st.stats.gpus.len();
     if n == 0 {
         PAD * 2.0 + 30.0 + 80.0
     } else {
-        PAD * 2.0 + 30.0 + n as f32 * GPU_CARD_H + (n - 1) as f32 * 10.0
+        PAD * 2.0 + 30.0 + n as f32 * gpu_card_height(&st.cfg.gpu.panel) + (n - 1) as f32 * 10.0
     }
 }
 
-fn gpu_card(ui: &mut Ui, r: Rect, gpu: &smooth_platform::stats::Gpu, history: Option<&std::collections::VecDeque<f32>>) {
+fn gpu_card(ui: &mut Ui, r: Rect, gpu: &smooth_platform::stats::Gpu, history: Option<&std::collections::VecDeque<f32>>, view: &smooth_core::config::GpuView) {
     let c = ui.c;
     ui.card(r);
     let mut q = r.inset(14.0, 11.0);
@@ -279,25 +317,45 @@ fn gpu_card(ui: &mut Ui, r: Rect, gpu: &smooth_platform::stats::Gpu, history: Op
         name = if out.is_empty() { "…".into() } else { out + "…" };
     }
     ui.text(&name, top, 13.5, 600, c.text);
-    q.cut_top(4.0);
-    let metrics = q.cut_top(30.0).columns(3, 8.0);
-    let memory = if gpu.memory_total > 0 { format!("{} / {}", bytes(gpu.memory_used), bytes(gpu.memory_total)) } else { "—".into() };
-    let temp = gpu.temp.map_or("—".into(), |t| format!("{t:.0}°C"));
-    let power = gpu.power.map_or("—".into(), |w| format!("{w:.0} W"));
-    for (r, (label, value)) in metrics.into_iter().zip([(tr("Memory"), memory), (tr("Temperature"), temp), (tr("Power draw"), power)]) {
-        ui.text(label, rect(r.x, r.y, r.w, 12.0), 10.5, 400, c.faint);
-        ui.text(&value, rect(r.x, r.y + 13.0, r.w, 18.0), 12.0, 600, c.text);
+    let mut metrics: Vec<(&str, String)> = Vec::with_capacity(3);
+    if view.memory {
+        metrics.push((tr("Memory"), if gpu.memory_total > 0 { format!("{} / {}", bytes(gpu.memory_used), bytes(gpu.memory_total)) } else { "—".into() }));
     }
-    q.cut_top(4.0);
-    let mut h: Vec<f32> = history.map(|q| q.iter().copied().collect()).unwrap_or_default();
-    while h.len() < 60 {
-        h.insert(0, 0.0);
+    if view.temp {
+        metrics.push((tr("Temperature"), gpu.temp.map_or("—".into(), |t| format!("{t:.0}°C"))));
     }
-    ui.p.chart(q, &h[h.len() - 60..], 1.8, load_color(&c, gpu.usage), true);
+    if view.power {
+        metrics.push((tr("Power draw"), gpu.power.map_or("—".into(), |w| format!("{w:.0} W"))));
+    }
+    if !metrics.is_empty() {
+        q.cut_top(4.0);
+        let cols = q.cut_top(30.0).columns(metrics.len(), 8.0);
+        for (r, (label, value)) in cols.into_iter().zip(metrics) {
+            ui.text(label, rect(r.x, r.y, r.w, 12.0), 10.5, 400, c.faint);
+            ui.text(&value, rect(r.x, r.y + 13.0, r.w, 18.0), 12.0, 600, c.text);
+        }
+    }
+    if view.usage_chart {
+        q.cut_top(4.0);
+        let mut h: Vec<f32> = history.map(|q| q.iter().copied().collect()).unwrap_or_default();
+        while h.len() < 60 {
+            h.insert(0, 0.0);
+        }
+        ui.p.chart(q, &h[h.len() - 60..], 1.8, load_color(&c, gpu.usage), true);
+    }
+}
+
+fn memory_height(st: &State) -> f32 {
+    let mut h = PAD * 2.0 + 30.0 + 80.0;
+    if st.cfg.memory.panel.processes {
+        h += 12.0 + 28.0 + 6.0 + TOP as f32 * 38.0;
+    }
+    h
 }
 
 fn cpu_height(st: &State) -> f32 {
-    let extra = (st.cfg.cpu.temp && st.stats.temp.is_some()) as u8 as f32 + (st.cfg.cpu.power && st.stats.power.is_some()) as u8 as f32;
+    let view = &st.cfg.cpu.panel;
+    let extra = (view.temp && st.stats.temp.is_some()) as u8 as f32 + (view.power && st.stats.power.is_some()) as u8 as f32;
     PAD * 2.0 + 30.0 + 80.0 + 12.0 + 28.0 + 6.0 + TOP as f32 * 38.0 + extra * 92.0
 }
 
@@ -326,7 +384,7 @@ fn metric_card(ui: &mut Ui, a: &mut Rect, value: &str, label: &str, color: smoot
     }
 }
 
-fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
+fn memory_card(ui: &mut Ui, a: &mut Rect, v: f32, chart: Option<&[f32]>) {
     let c = ui.c;
     let r = a.cut_top(80.0);
     a.cut_top(12.0);
@@ -335,8 +393,12 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
     let ring = q.cut_left(56.0);
     ui.p.ring(ring.cx(), ring.cy(), 24.0, 6.0, v, load_color(&c, v), c.track);
     q.cut_left(16.0);
+    if let Some(values) = chart {
+        let ch = q.cut_right(112.0);
+        ui.p.chart(rect(ch.x, ch.y + 16.0, ch.w, ch.h - 32.0), values, 2.0, load_color(&c, v), true);
+    }
     ui.text(&percent(v), rect(q.x, q.cy() - 25.0, q.w, 32.0), 26.0, 600, c.text);
-    ui.text(what, rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);
+    ui.text(tr("in use"), rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);
 }
 
 /// Small loads with a digit after the point, or everything would be 0%.

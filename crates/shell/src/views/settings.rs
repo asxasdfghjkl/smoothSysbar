@@ -32,6 +32,8 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Home => (g::HOME, tr("Home")),
         Page::Time => (g::TIMER, tr("Time")),
         Page::Cpu => (g::CPU, tr("Processor")),
+        Page::Gpu => (g::GPU, tr("Graphics")),
+        Page::Memory => (g::MEMORY, tr("Memory")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Weather => (g::SUN, tr("Weather")),
         Page::Github => (g::CODE, "GitHub"),
@@ -535,12 +537,47 @@ fn rows(l: &mut List, p: Page) {
         Page::Cpu => {
             l.section(tr("Processor"));
             l.note(tr("These settings apply to every screen."));
-            l.toggle(tr("Show chart"), "", cfg.cpu.chart, |c| c.cpu.chart ^= true);
-            l.toggle(tr("Show temperature"), "", cfg.cpu.temp, |c| c.cpu.temp ^= true);
-            l.toggle(tr("Show temperature chart"), "", cfg.cpu.temp_chart, |c| c.cpu.temp_chart ^= true);
-            l.toggle(tr("Show power"), "", cfg.cpu.power, |c| c.cpu.power ^= true);
-            l.toggle(tr("Show power chart"), "", cfg.cpu.power_chart, |c| c.cpu.power_chart ^= true);
+            l.section(tr("On the island"));
+            l.toggle(tr("Show usage chart"), "", cfg.cpu.island.usage_chart, |c| c.cpu.island.usage_chart ^= true);
+            l.toggle(tr("Show temperature"), "", cfg.cpu.island.temp, |c| c.cpu.island.temp ^= true);
+            l.toggle(tr("Show temperature chart"), "", cfg.cpu.island.temp_chart, |c| c.cpu.island.temp_chart ^= true);
+            l.toggle(tr("Show power"), "", cfg.cpu.island.power, |c| c.cpu.island.power ^= true);
+            l.toggle(tr("Show power chart"), "", cfg.cpu.island.power_chart, |c| c.cpu.island.power_chart ^= true);
+            l.section(tr("In the panel"));
+            l.toggle(tr("Show usage chart"), "", cfg.cpu.panel.usage_chart, |c| c.cpu.panel.usage_chart ^= true);
+            l.toggle(tr("Show temperature"), "", cfg.cpu.panel.temp, |c| c.cpu.panel.temp ^= true);
+            l.toggle(tr("Show temperature chart"), "", cfg.cpu.panel.temp_chart, |c| c.cpu.panel.temp_chart ^= true);
+            l.toggle(tr("Show power"), "", cfg.cpu.panel.power, |c| c.cpu.panel.power ^= true);
+            l.toggle(tr("Show power chart"), "", cfg.cpu.panel.power_chart, |c| c.cpu.panel.power_chart ^= true);
             l.note(tr("Temperature and power appear when Windows exposes the sensors."));
+        }
+        Page::Gpu => {
+            l.section(tr("Graphics"));
+            l.note(tr("These settings apply to every screen."));
+            l.section(tr("On the island"));
+            l.toggle(tr("Show usage chart"), "", cfg.gpu.island.usage_chart, |c| c.gpu.island.usage_chart ^= true);
+            l.toggle(tr("Show temperature"), "", cfg.gpu.island.temp, |c| c.gpu.island.temp ^= true);
+            l.toggle(tr("Show memory"), "", cfg.gpu.island.memory, |c| c.gpu.island.memory ^= true);
+            l.toggle(tr("Show power"), "", cfg.gpu.island.power, |c| c.gpu.island.power ^= true);
+            l.section(tr("In the panel"));
+            l.toggle(tr("Show usage chart"), "", cfg.gpu.panel.usage_chart, |c| c.gpu.panel.usage_chart ^= true);
+            l.toggle(tr("Show temperature"), "", cfg.gpu.panel.temp, |c| c.gpu.panel.temp ^= true);
+            l.toggle(tr("Show memory"), "", cfg.gpu.panel.memory, |c| c.gpu.panel.memory ^= true);
+            l.toggle(tr("Show power"), "", cfg.gpu.panel.power, |c| c.gpu.panel.power ^= true);
+            l.note(tr("An NVIDIA GPU with NVML is needed"));
+        }
+        Page::Memory => {
+            l.section(tr("Memory"));
+            l.note(tr("These settings apply to every screen."));
+            l.section(tr("On the island"));
+            l.toggle(tr("Show usage chart"), "", cfg.memory.island.chart, |c| c.memory.island.chart ^= true);
+            l.toggle(tr("Show used memory"), "", cfg.memory.island.used, |c| c.memory.island.used ^= true);
+            l.toggle(tr("Show total memory"), "", cfg.memory.island.total, |c| c.memory.island.total ^= true);
+            l.section(tr("In the panel"));
+            l.toggle(tr("Show usage chart"), "", cfg.memory.panel.chart, |c| c.memory.panel.chart ^= true);
+            l.toggle(tr("Show used memory"), "", cfg.memory.panel.used, |c| c.memory.panel.used ^= true);
+            l.toggle(tr("Show total memory"), "", cfg.memory.panel.total, |c| c.memory.panel.total ^= true);
+            l.toggle(tr("Show top processes"), "", cfg.memory.panel.processes, |c| c.memory.panel.processes ^= true);
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));

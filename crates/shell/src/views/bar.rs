@@ -378,19 +378,38 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
     match i {
         Island::Memory => {
             let s = &st.stats;
+            let view = &st.cfg.memory.island;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             gauge(f, v, g::MEMORY);
             f.gap(8.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(6.0);
-            f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            if view.chart {
+                f.gap(8.0);
+                f.add(52.0, |ui, r| {
+                    let mut h: Vec<f32> = st.mem_usage.iter().copied().collect();
+                    while h.len() < 30 {
+                        h.insert(0, 0.0);
+                    }
+                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
+                });
+            }
+            if view.used || view.total {
+                let (text, placeholder) = match (view.used, view.total) {
+                    (true, true) => (format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)), "88.8 GB / 188.8 GB"),
+                    (true, false) => (bytes(s.mem_used), "188.8 GB"),
+                    _ => (bytes(s.mem_total), "188.8 GB"),
+                };
+                f.gap(6.0);
+                f.sized(&text, placeholder, 12.5, 400, c.dim);
+            }
         }
         Island::Cpu => {
             let v = st.stats.cpu;
+            let view = &st.cfg.cpu.island;
             f.icon(g::CPU, 15.0, c.dim);
             f.gap(7.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            if st.cfg.cpu.chart {
+            if view.usage_chart {
                 f.gap(8.0);
                 f.add(52.0, |ui, r| {
                     let mut h: Vec<f32> = st.cpu.iter().copied().collect();
@@ -400,7 +419,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
                 });
             }
-            if st.cfg.cpu.temp {
+            if view.temp {
                 if let Some(t) = st.stats.temp {
                     let col = if t >= 85.0 {
                         c.bad
@@ -411,7 +430,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     };
                     f.gap(10.0);
                     f.sized(&format!("{t:.0}°C"), "88°C", 13.0, 600, col);
-                    if st.cfg.cpu.temp_chart {
+                    if view.temp_chart {
                         f.gap(6.0);
                         f.add(40.0, |ui, r| {
                             let mut h: Vec<f32> = st.cpu_temp.iter().map(|x| (x / 100.0).clamp(0.0, 1.0)).collect();
@@ -427,11 +446,11 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     }
                 }
             }
-            if st.cfg.cpu.power {
+            if view.power {
                 if let Some(w) = st.stats.power {
                     f.gap(10.0);
                     f.sized(&format!("{w:.0} W"), "188 W", 13.0, 600, c.text);
-                    if st.cfg.cpu.power_chart {
+                    if view.power_chart {
                         f.gap(6.0);
                         f.add(40.0, |ui, r| {
                             let peak = st.cpu_power.iter().copied().fold(100.0f32, f32::max) * 1.1;
@@ -449,19 +468,46 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             }
         }
         Island::Gpu => {
+            let view = &st.cfg.gpu.island;
             f.icon(g::GPU, 15.0, c.dim);
             f.gap(7.0);
             let busiest = st.stats.gpus.iter().enumerate().max_by(|a, b| a.1.usage.total_cmp(&b.1.usage).then_with(|| b.0.cmp(&a.0)));
             if let Some((index, g)) = busiest {
                 f.sized(&percent(g.usage), "88%", 13.0, 600, c.text);
-                f.gap(8.0);
-                f.add(52.0, |ui, r| {
-                    let mut h: Vec<f32> = st.gpu_usage.get(index).map(|q| q.iter().copied().collect()).unwrap_or_default();
-                    while h.len() < 30 {
-                        h.insert(0, 0.0);
+                if view.usage_chart {
+                    f.gap(8.0);
+                    f.add(52.0, |ui, r| {
+                        let mut h: Vec<f32> = st.gpu_usage.get(index).map(|q| q.iter().copied().collect()).unwrap_or_default();
+                        while h.len() < 30 {
+                            h.insert(0, 0.0);
+                        }
+                        ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, g.usage), true);
+                    });
+                }
+                if view.temp {
+                    if let Some(t) = g.temp {
+                        let col = if t >= 85.0 {
+                            c.bad
+                        } else if t >= 70.0 {
+                            c.warn
+                        } else {
+                            c.text
+                        };
+                        f.gap(10.0);
+                        f.sized(&format!("{t:.0}°C"), "88°C", 13.0, 600, col);
                     }
-                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, g.usage), true);
-                });
+                }
+                if view.memory && g.memory_total > 0 {
+                    f.gap(10.0);
+                    let text = format!("{}/{}", bytes(g.memory_used).replace(' ', ""), bytes(g.memory_total).replace(' ', ""));
+                    f.sized(&text, "88.8GB/188.8GB", 12.5, 400, c.dim);
+                }
+                if view.power {
+                    if let Some(w) = g.power {
+                        f.gap(10.0);
+                        f.sized(&format!("{w:.0} W"), "188 W", 13.0, 600, c.text);
+                    }
+                }
             } else {
                 f.text(tr("No GPU"), 12.5, 400, c.dim);
             }

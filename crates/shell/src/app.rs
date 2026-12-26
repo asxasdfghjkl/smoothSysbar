@@ -933,6 +933,12 @@ impl App {
                         history.pop_front();
                     }
                 }
+                if s.mem_total > 0 {
+                    st.mem_usage.push_back(s.mem_used as f32 / s.mem_total as f32);
+                    while st.mem_usage.len() > 60 {
+                        st.mem_usage.pop_front();
+                    }
+                }
                 st.traffic.push_back((s.down as f32, s.up as f32));
                 while st.cpu.len() > 60 {
                     st.cpu.pop_front();

@@ -157,6 +157,8 @@ pub struct Config {
     pub weather: WeatherCfg,
     pub search: SearchCfg,
     pub cpu: CpuCfg,
+    pub gpu: GpuCfg,
+    pub memory: MemoryCfg,
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
@@ -273,12 +275,73 @@ pub struct Home {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct CpuCfg {
-    pub chart: bool,
+pub struct CpuView {
+    pub usage_chart: bool,
     pub temp: bool,
     pub temp_chart: bool,
     pub power: bool,
     pub power_chart: bool,
+}
+impl Default for CpuView {
+    fn default() -> Self {
+        Self { usage_chart: true, temp: true, temp_chart: true, power: true, power_chart: true }
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CpuCfg {
+    pub island: CpuView,
+    pub panel: CpuView,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GpuView {
+    pub usage_chart: bool,
+    pub temp: bool,
+    pub memory: bool,
+    pub power: bool,
+}
+impl Default for GpuView {
+    fn default() -> Self {
+        Self { usage_chart: true, temp: true, memory: true, power: true }
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GpuCfg {
+    pub island: GpuView,
+    pub panel: GpuView,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MemoryIslandView {
+    pub chart: bool,
+    pub used: bool,
+    pub total: bool,
+}
+impl Default for MemoryIslandView {
+    fn default() -> Self {
+        Self { chart: true, used: true, total: false }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MemoryPanelView {
+    pub chart: bool,
+    pub used: bool,
+    pub total: bool,
+    pub processes: bool,
+}
+impl Default for MemoryPanelView {
+    fn default() -> Self {
+        Self { chart: true, used: true, total: true, processes: true }
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MemoryCfg {
+    pub island: MemoryIslandView,
+    pub panel: MemoryPanelView,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -449,11 +512,6 @@ impl Default for Home {
         Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, min_height: 160.0 }
     }
 }
-impl Default for CpuCfg {
-    fn default() -> Self {
-        Self { chart: true, temp: true, temp_chart: true, power: true, power_chart: true }
-    }
-}
 impl Default for WeatherCfg {
     fn default() -> Self {
         Self { town: None, units: Units::Celsius }
@@ -550,6 +608,8 @@ impl Config {
             weather: section(&t, "weather"),
             search: section(&t, "search"),
             cpu: section(&t, "cpu"),
+            gpu: section(&t, "gpu"),
+            memory: section(&t, "memory"),
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
@@ -557,6 +617,14 @@ impl Config {
             battery: section(&t, "battery"),
             profiles: section(&t, "profiles"),
         };
+        // Older files had one flat [cpu] set of switches; each view now has its own.
+        if let Some(raw) = t.get("cpu").and_then(|v| v.as_table()) {
+            if !raw.contains_key("island") && !raw.contains_key("panel") {
+                let flag = |key: &str| raw.get(key).and_then(|v| v.as_bool()).unwrap_or(true);
+                let old = CpuView { usage_chart: flag("chart"), temp: flag("temp"), temp_chart: flag("temp_chart"), power: flag("power"), power_chart: flag("power_chart") };
+                c.cpu = CpuCfg { island: old.clone(), panel: old };
+            }
+        }
         // Older files kept one Start alignment under [search]; it now lives in each bar/profile.
         let legacy_align = t.get("search").and_then(|s| s.get("start_align")).cloned().and_then(|v| v.try_into::<StartAlign>().ok());
         if let Some(align) = legacy_align {
@@ -804,14 +872,24 @@ mod tests {
     #[test]
     fn home_minimum_height_and_cpu_panel_options_round_trip() {
         let c = Config::default();
-        assert_eq!((c.home.min_height, c.cpu.chart, c.cpu.temp, c.cpu.power), (160.0, true, true, true));
+        assert_eq!((c.home.min_height, c.cpu.island.usage_chart, c.cpu.panel.temp), (160.0, true, true));
+        assert_eq!((c.gpu.island.memory, c.memory.panel.processes), (true, true));
         let mut c = c;
         c.home.min_height = 240.0;
-        c.cpu.temp_chart = false;
+        c.cpu.island.usage_chart = false;
+        c.cpu.panel.temp_chart = false;
+        c.gpu.panel.power = false;
+        c.memory.island.total = true;
+        c.memory.panel.processes = false;
         let text = toml::to_string_pretty(&c).unwrap();
         let back = Config::parse(&text);
-        assert_eq!((back.home.min_height, back.cpu.temp_chart), (240.0, false));
+        assert_eq!(
+            (back.home.min_height, back.cpu.island.usage_chart, back.cpu.panel.temp_chart, back.gpu.panel.power, back.memory.island.total, back.memory.panel.processes),
+            (240.0, false, false, false, true, false)
+        );
         assert_eq!(Config::parse("[home]\nmin_height = 9999\n").home.min_height, 320.0);
+        let old = Config::parse("[cpu]\nchart = false\ntemp = false\ntemp_chart = false\npower = false\npower_chart = false\n");
+        assert!(!old.cpu.island.usage_chart && !old.cpu.panel.usage_chart && !old.cpu.island.power_chart && !old.cpu.panel.power_chart);
     }
     #[test]
     fn profiles_save_switch_and_apply_to_a_screen() {
