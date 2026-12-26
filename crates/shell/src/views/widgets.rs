@@ -285,6 +285,13 @@ pub fn window_name(w: &Window) -> String {
     }
     .to_string()
 }
+/// What a limit is called where room is short: `5H`, `Week`, `Month`.
+pub fn window_tag(w: &Window) -> String {
+    if w.label.is_empty() && w.length == 5 * 3600 {
+        return "5H".into();
+    }
+    window_name(w)
+}
 /// The accounts of the panel.
 fn plans(st: &State) -> impl Iterator<Item = &Plan> {
     st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Seat::Hidden).map(|x| x.0)

@@ -169,7 +169,7 @@ fn on_bar(st: &State) -> Vec<(&smooth_core::usage::Plan, smooth_core::usage::Win
 }
 /// An account's name on the bar, with the limit it stands for when that is not simply the fullest.
 fn bar_name(cfg: &Ai, p: &smooth_core::usage::Plan, w: &smooth_core::usage::Window) -> String {
-    if cfg.numbers.iter().any(|n| *n != Number::Fullest) {
+    if cfg.detail == Detail::Labels || cfg.numbers.iter().any(|n| *n != Number::Fullest) {
         format!("{} {}", p.name, crate::views::widgets::window_name(w))
     } else {
         p.name.clone()
@@ -379,6 +379,36 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
         Island::Ai => {
             let mut any = false;
             let cfg = &st.cfg.ai;
+            if cfg.detail == Detail::Labels {
+                let items = on_bar(st);
+                let mut accounts: Vec<&str> = vec![];
+                for (p, _) in &items {
+                    if !accounts.contains(&p.id.as_str()) {
+                        accounts.push(&p.id);
+                    }
+                }
+                for (i, (p, w)) in items.into_iter().enumerate() {
+                    let v = w.used / 100.0;
+                    if i > 0 {
+                        f.gap(5.0);
+                        f.text("/", 12.0, 400, c.faint);
+                        f.gap(5.0);
+                    }
+                    any = true;
+                    if accounts.len() > 1 {
+                        f.text(&p.name, 12.5, 400, c.dim);
+                        f.gap(4.0);
+                    }
+                    f.text(&crate::views::widgets::window_tag(&w), 12.5, 400, c.dim);
+                    f.gap(5.0);
+                    let shown = cfg.shown(v);
+                    let col = if v > 0.8 { load_color(&c, v) } else { c.text };
+                    f.sized(&percent(shown), "88%", 13.0, 600, col);
+                }
+                if any {
+                    return;
+                }
+            }
             if cfg.detail == Detail::Rings && !on_bar(st).is_empty() {
                 // One small thing, quiet until a limit is nearly used up. The rest is a click away.
                 f.x = (f.h - 24.0) / 2.0;

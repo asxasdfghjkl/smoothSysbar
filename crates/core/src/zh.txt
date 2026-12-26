@@ -402,6 +402,7 @@ A click always shows everything = 點擊時一律顯示全部
 Only rings = 僅圓環
 Numbers = 數字
 Names too = 也顯示名稱
+Labels = 標籤與數值
 Show this island = 顯示這個島嶼
 Tell me about my limits = 通知我的額度狀態
 When one is nearly used up, and when it is back = 當某個額度快用完，以及恢復時

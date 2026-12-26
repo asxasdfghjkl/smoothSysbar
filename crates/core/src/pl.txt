@@ -402,6 +402,7 @@ A click always shows everything = Kliknięcie zawsze pokazuje wszystko
 Only rings = Tylko kółka
 Numbers = Liczby
 Names too = Też nazwy
+Labels = Etykiety
 Show this island = Pokazuj tę wyspę
 Tell me about my limits = Powiadamiaj o limitach
 When one is nearly used up, and when it is back = Gdy któryś się kończy i gdy się odnowi
