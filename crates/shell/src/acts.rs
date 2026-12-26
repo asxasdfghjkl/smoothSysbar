@@ -87,14 +87,52 @@ impl App {
             Act::StartPin(id, on) => {
                 let screen = self.screen_key(at.monitor);
                 let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
-                let mut v = crate::views::start::pinned(&self.st, bar);
-                v.retain(|p| *p != id);
+                let mut groups = crate::views::start::groups(&self.st, bar);
+                for g in &mut groups {
+                    g.items.retain(|p| *p != id);
+                }
                 if on {
-                    v.push(id);
+                    groups[0].items.push(id);
                 }
                 self.set(move |c| match &screen {
-                    Some(k) => c.bar_for_mut(k).start_pins = Some(v),
-                    None => c.bar.start_pins = Some(v),
+                    Some(k) => crate::views::start::set_groups(c.bar_for_mut(k), &groups),
+                    None => crate::views::start::set_groups(&mut c.bar, &groups),
+                });
+            }
+            Act::StartGroupNew => {
+                let screen = self.screen_key(self.panel_monitor());
+                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
+                let mut groups = crate::views::start::groups(&self.st, bar);
+                let n = (1usize..).find(|n| groups.iter().all(|g| g.name != tr("Group {}").replace("{}", &n.to_string()))).unwrap_or(1);
+                groups.push(smooth_core::config::StartGroup { name: tr("Group {}").replace("{}", &n.to_string()), items: vec![] });
+                self.set(move |c| match &screen {
+                    Some(k) => crate::views::start::set_groups(c.bar_for_mut(k), &groups),
+                    None => crate::views::start::set_groups(&mut c.bar, &groups),
+                });
+            }
+            Act::StartGroupEdit(idx) => {
+                let screen = self.screen_key(self.panel_monitor());
+                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
+                if let Some(name) = bar.start_groups.get(idx).map(|g| g.name.clone()) {
+                    let f = Field::StartGroup(idx);
+                    self.st.drafts.insert(f.clone(), TextBox::new(&name));
+                    self.set_field(Some(f));
+                }
+            }
+            Act::StartGroupDelete(idx) => {
+                self.set_field(None);
+                let screen = self.screen_key(self.panel_monitor());
+                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
+                let mut groups = crate::views::start::groups(&self.st, bar);
+                if idx + 1 >= groups.len() {
+                    return;
+                }
+                let removed = groups.remove(idx + 1);
+                groups[0].items.extend(removed.items);
+                self.st.drafts.retain(|f, _| !matches!(f, Field::StartGroup(_)));
+                self.set(move |c| match &screen {
+                    Some(k) => crate::views::start::set_groups(c.bar_for_mut(k), &groups),
+                    None => crate::views::start::set_groups(&mut c.bar, &groups),
                 });
             }
             Act::Uninstall(id) => {
@@ -730,6 +768,10 @@ impl App {
                 }
             }
             Field::Name | Field::Font | Field::Github | Field::BatteryExe | Field::DeviceName(_) => self.set_field(None),
+            Field::StartGroup(_) => {
+                self.set_field(None);
+                self.st.drafts.remove(&f);
+            }
         }
     }
     /// Rebuild the screens after a profile or screen assignment changed.
@@ -760,6 +802,18 @@ impl App {
                     c.battery.names.insert(id, t);
                 }
             }),
+            Field::StartGroup(idx) if !t.is_empty() => {
+                let screen = self.screen_key(self.panel_monitor());
+                self.set(move |c| {
+                    let bar = match &screen {
+                        Some(k) => c.bar_for_mut(k),
+                        None => &mut c.bar,
+                    };
+                    if let Some(g) = bar.start_groups.get_mut(idx) {
+                        g.name = t;
+                    }
+                });
+            }
             _ => {}
         }
     }

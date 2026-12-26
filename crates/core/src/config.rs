@@ -137,6 +137,14 @@ impl Island {
     }
 }
 
+/// A named folder of pinned items in Start.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartGroup {
+    pub name: String,
+    pub items: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -214,6 +222,8 @@ pub struct Bar {
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
+    /// Named groups of pinned Start items, shown below the default Pinned group.
+    pub start_groups: Vec<StartGroup>,
     /// Keys of tray icons shown directly on the bar's System tray island.
     pub tray_pins: Vec<String>,
     /// Order of tray icon keys; missing keys follow in the taskbar's order.
@@ -407,6 +417,7 @@ impl Default for Bar {
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,
+            start_groups: vec![],
             tray_pins: vec![],
             tray_order: vec![],
             tray_all: false,
@@ -705,6 +716,16 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn start_groups_round_trip() {
+        let mut c = Config::default();
+        c.bar.start_pins = Some(vec!["notepad".into()]);
+        c.bar.start_groups = vec![StartGroup { name: "Work".into(), items: vec!["code".into(), "steam:x".into()] }, StartGroup { name: "Play".into(), items: vec![] }];
+        let text = toml::to_string_pretty(&c).unwrap();
+        let back = Config::parse(&text);
+        assert_eq!(back.bar.start_groups, c.bar.start_groups);
+        assert_eq!(back.bar.start_pins, c.bar.start_pins);
     }
     #[test]
     fn battery_names_and_icons_round_trip() {

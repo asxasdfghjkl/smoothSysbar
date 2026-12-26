@@ -963,14 +963,24 @@ impl App {
             Msg::Uninstalled(id, name, Ok(())) => {
                 st.apps.retain(|a| a.id != id);
                 st.icons.borrow_mut().remove(&id);
-                let start = st.cfg.bar.start_pins.clone().filter(|v| v.contains(&id));
+                let start = crate::views::start::pinned(st, &st.cfg.bar).contains(&id);
                 let bar = Some(st.pins().to_vec()).filter(|v| v.contains(&id));
-                if start.is_some() || bar.is_some() {
-                    let without = |v: Vec<String>| v.into_iter().filter(|p| *p != id).collect::<Vec<_>>();
-                    let (start, bar) = (start.map(without), bar.map(without));
+                if start || bar.is_some() {
+                    let groups = start.then(|| {
+                        let mut groups = crate::views::start::groups(st, &st.cfg.bar);
+                        for g in &mut groups {
+                            g.items.retain(|p| *p != id);
+                        }
+                        groups
+                    });
+                    let bar = bar.map(|v| v.into_iter().filter(|p| *p != id).collect::<Vec<_>>());
                     self.set(|c| {
-                        c.bar.start_pins = start.or(c.bar.start_pins.take());
-                        c.bar.pins = bar.or(c.bar.pins.take());
+                        if let Some(groups) = groups {
+                            crate::views::start::set_groups(&mut c.bar, &groups);
+                        }
+                        if let Some(bar) = bar {
+                            c.bar.pins = Some(bar);
+                        }
                     });
                 }
                 self.windows();
@@ -1291,8 +1301,13 @@ impl App {
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
+        let groups: Vec<smooth_core::config::StartGroup> = st.cfg.bar.start_groups.iter().map(|g| smooth_core::config::StartGroup { name: g.name.clone(), items: mend(&g.items) }).collect();
         st.taskbar_pins = mend(&st.taskbar_pins);
-        self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
+        self.set(|c| {
+            c.bar.pins = bar;
+            c.bar.start_pins = start;
+            c.bar.start_groups = groups;
+        });
     }
 
     /// Read the list of windows and match them with apps.
@@ -2069,7 +2084,9 @@ impl App {
         if pins_changed || hidden_changed {
             self.windows();
         }
-        let start_changed = was.bar.start_pins != now.bar.start_pins || keys.iter().any(|k| was.bar_for(k).start_pins != now.bar_for(k).start_pins);
+        let start_changed = was.bar.start_pins != now.bar.start_pins
+            || was.bar.start_groups != now.bar.start_groups
+            || keys.iter().any(|k| was.bar_for(k).start_pins != now.bar_for(k).start_pins || was.bar_for(k).start_groups != now.bar_for(k).start_groups);
         if pins_changed || start_changed {
             crate::search::pins_changed(&mut self.st);
         }

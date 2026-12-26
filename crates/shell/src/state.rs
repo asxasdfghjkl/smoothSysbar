@@ -165,6 +165,8 @@ pub enum Field {
     BatteryExe,
     /// Custom display name of one Battery Hub device.
     DeviceName(String),
+    /// Name of a named group in Start's pinned items.
+    StartGroup(usize),
 }
 
 /// Prefix for a chosen picture of a Battery Hub device rather than an app.
@@ -234,6 +236,10 @@ pub enum Act {
     Edit(String),
     TodoDone(usize),
     TodoDelete(usize),
+    /// Add, rename or remove a group of pinned items in Start.
+    StartGroupNew,
+    StartGroupEdit(usize),
+    StartGroupDelete(usize),
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),

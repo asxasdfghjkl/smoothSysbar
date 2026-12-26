@@ -40,6 +40,8 @@ pub enum Grab {
     App(String, isize),
     /// A tray icon being moved along the System tray island.
     Tray(String, isize),
+    /// A pinned item being moved between Start's pinned groups.
+    StartPin(String, Slot),
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -137,6 +139,13 @@ impl App {
                         self.grab = Grab::Tray(key, h);
                         self.drag_tray(n, x);
                     }
+                    (slot, Some(key)) if far > APP_DRAG && self.panel() == Some(&What::Start) && !key.starts_with(crate::views::start::GROUP_DRAG) => {
+                        let (slot, place) = (*slot, *place);
+                        self.hide_tip();
+                        self.feel(n, slot, place, None);
+                        self.grab = Grab::StartPin(key, slot);
+                        self.drag_start_pin(n, slot, x, y);
+                    }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
@@ -172,6 +181,10 @@ impl App {
             }
             Grab::App(..) => self.drag_app(n, x),
             Grab::Tray(..) => self.drag_tray(n, x),
+            Grab::StartPin(_, slot) => {
+                let slot = *slot;
+                self.drag_start_pin(n, slot, x, y);
+            }
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -470,6 +483,7 @@ impl App {
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Tray(..) => self.drop_tray(n),
+            Grab::StartPin(..) => self.drop_start_pin(),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -503,6 +517,7 @@ impl App {
                     self.drop_tray(n);
                 }
             }
+            Grab::StartPin(..) => self.drop_start_pin(),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -656,6 +671,40 @@ impl App {
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
         self.dirty |= topic::VIEW;
+    }
+
+    fn drop_start_pin(&mut self) {
+        self.dirty |= topic::VIEW;
+    }
+    fn drag_start_pin(&mut self, n: usize, slot: Slot, x: f32, y: f32) {
+        let Grab::StartPin(id, ..) = &self.grab else { return };
+        let id = id.clone();
+        let Some(s) = self.screens[n].surface(slot) else { return };
+        let (lx, ly) = (x - s.rect.x, y - s.rect.y);
+        let groups_now = crate::views::start::groups(&self.st, self.screens[n].bar_for(&self.st));
+        let mut tiles: Vec<(usize, String, Rect)> = vec![];
+        let mut zones: Vec<(usize, Rect)> = vec![];
+        for p in s.page.order() {
+            let Some(spot) = s.page.spot(p) else { continue };
+            let Some(key) = &spot.drag else { continue };
+            let Some(r) = s.page.place(p) else { continue };
+            if let Some(idx) = key.strip_prefix(crate::views::start::GROUP_DRAG).and_then(|v| v.parse::<usize>().ok()) {
+                zones.push((idx, r));
+            } else if let Some(g) = groups_now.iter().position(|g| g.items.iter().any(|it| it == key)) {
+                tiles.push((g, key.clone(), r));
+            }
+        }
+        let Some((tg, ti)) = crate::views::start::drop_spot(&groups_now, &id, &tiles, &zones, lx, ly) else { return };
+        let Some((sg, si)) = groups_now.iter().enumerate().find_map(|(g, grp)| grp.items.iter().position(|it| *it == id).map(|i| (g, i))) else { return };
+        if (sg, si) == (tg, ti) {
+            return;
+        }
+        let mut groups = groups_now;
+        groups[sg].items.remove(si);
+        let at = ti.min(groups[tg].items.len());
+        groups[tg].items.insert(at, id);
+        let key = self.screens[n].key.clone();
+        self.set(move |c| crate::views::start::set_groups(c.bar_for_mut(&key), &groups));
     }
 
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {
@@ -812,6 +861,9 @@ impl App {
                         self.set_field(None);
                         self.forget_password();
                         self.dirty |= topic::VIEW;
+                    }
+                    Some(Field::StartGroup(_)) => {
+                        self.set_field(None);
                     }
                     _ => self.close(true),
                 }
