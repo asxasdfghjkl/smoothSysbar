@@ -309,6 +309,7 @@ Search for a town = 搜尋城市
 Choose = 選擇
 Units = 單位
 Calendars = 行事曆
+Refresh = 重新整理
 Refreshes every half hour = 每半小時更新一次
 Add a calendar = 新增行事曆
 Private .ics address from Google, Outlook or Apple = 來自 Google、Outlook 或 Apple 的私人 .ics 網址

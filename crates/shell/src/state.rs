@@ -55,6 +55,7 @@ pub enum Quick {
     Wifi,
     Bluetooth,
     Sound,
+    Mic,
     Power,
 }
 
@@ -269,6 +270,8 @@ pub enum Act {
     ClaudeSetup,
     /// Ask for a new version now.
     LookForUpdate,
+    /// Ask Battery Hub to poll its devices now.
+    BatteryRefresh,
     Update,
     ApplyProfile(String),
     OverwriteProfile(String),

@@ -327,6 +327,7 @@ Search for a town = Szukaj miejscowości
 Choose = Wybierz
 Units = Jednostki
 Calendars = Kalendarze
+Refresh = Odśwież
 Refreshes every half hour = Odświeża się co pół godziny
 Add a calendar = Dodaj kalendarz
 Private .ics address from Google, Outlook or Apple = Prywatny adres .ics z Google, Outlooka lub Apple

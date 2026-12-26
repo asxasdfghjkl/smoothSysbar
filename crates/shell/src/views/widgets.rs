@@ -610,8 +610,10 @@ fn connection_name(c: &str) -> &'static str {
 fn battery(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
+    let refresh = rect(a.right() - 58.0, a.y - 3.0, 30.0, 30.0);
     title(ui, &mut a, tr("Device battery"), "");
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Battery)));
+    ui.icon_button(refresh, g::REFRESH, tr("Refresh"), Act::BatteryRefresh);
     a.cut_top(4.0);
     let Some(snap) = &st.hub else {
         let foot = a.cut_bottom(36.0);
@@ -634,7 +636,7 @@ fn battery(ui: &mut Ui, mut a: Rect) {
     let n = list.len() as u64;
     let sub = plural(n, "device", "devices", ["urządzenie", "urządzenia", "urządzeń"], "台裝置");
     let w = ui.p.measure(&sub, 12.5, 400) + 4.0;
-    let mut h = rect(a.x, a.y - 30.0, a.w - 34.0, 24.0);
+    let mut h = rect(a.x, a.y - 30.0, a.w - 66.0, 24.0);
     ui.right(&sub, h.cut_right(w), 12.5, 400, c.dim);
     ui.out.body = Some((a, list.len() as f32 * 68.0 + 2.0));
 }

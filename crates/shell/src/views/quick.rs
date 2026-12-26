@@ -35,6 +35,14 @@ fn brightness_never_controls_a_different_screen() {
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
 }
 
+fn mic_height(st: &State) -> f32 {
+    if st.sound.inputs.is_empty() {
+        40.0
+    } else {
+        st.sound.inputs.len() as f32 * 44.0
+    }
+}
+
 fn sound_height(st: &State) -> f32 {
     let s = &st.sound;
     let mut h = 28.0 + s.devices.len() as f32 * 44.0 + 12.0;
@@ -49,12 +57,13 @@ fn sound_height(st: &State) -> f32 {
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
-            let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
+            let sliders = 2.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = tray(st, ctx.monitor).len().div_ceil(TRAY_COLS) as f32;
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Sound => (PAD * 2.0 + 48.0 + sound_height(st)).min(620.0),
+        Quick::Mic => (PAD * 2.0 + 48.0 + mic_height(st) + 8.0).min(440.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
     (W, h.min(ctx.h - 24.0))
@@ -71,6 +80,12 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             head(ui, &mut a, tr("Sound"), None);
             let st = ui.st;
             ui.out.body = Some((a, sound_height(st)));
+        }
+        Quick::Mic => {
+            let mut a = a;
+            head(ui, &mut a, tr("Microphone"), None);
+            let st = ui.st;
+            ui.out.body = Some((a, mic_height(st)));
         }
         Quick::Power => power(ui, a),
     }
@@ -188,6 +203,19 @@ fn main(ui: &mut Ui, mut a: Rect) {
     ui.p.icon(glyph, b.center(20.0, 20.0), 15.0, c.text);
     let name = out.map_or(tr("No output"), |d| d.name.as_str());
     let s = ui.spot(b, &format!("{}: {name}", tr("Sound")), 11.0, Act::Open(What::Quick(Quick::Sound)));
+    s.tip = Some(name.to_string());
+    a.cut_top(10.0);
+    let mut row = a.cut_top(38.0);
+    let pick = row.cut_right(38.0);
+    row.cut_right(8.0);
+    let mic = if st.sound.mic_muted { 0.0 } else { st.sound.mic_volume };
+    ui.slider(row, mic, Some(g::MIC), tr("Microphone"), Slide::MicVolume);
+    let input = st.sound.inputs.iter().find(|d| d.id == st.sound.input);
+    let b = pick.center(36.0, 36.0);
+    ui.p.fill(b, 12.0, c.card);
+    ui.p.icon(g::MIC, b.center(20.0, 20.0), 15.0, c.text);
+    let name = input.map_or(tr("No microphone"), |d| d.name.as_str());
+    let s = ui.spot(b, &format!("{}: {name}", tr("Microphone")), 11.0, Act::Open(What::Quick(Quick::Mic)));
     s.tip = Some(name.to_string());
     a.cut_top(10.0);
 
@@ -432,6 +460,16 @@ pub fn body(ui: &mut Ui, q: Quick) {
             ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
             a.cut_top(4.0);
             sessions(ui, a);
+        }
+        Quick::Mic => {
+            if st.sound.inputs.is_empty() {
+                ui.text(tr("No microphone"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.faint);
+            } else {
+                for d in &st.sound.inputs {
+                    let r = a.cut_top(44.0).inset(0.0, 2.0);
+                    choice(ui, r, &d.name, d.id == st.sound.input, Act::Input(d.id.clone()));
+                }
+            }
         }
         _ => {}
     }

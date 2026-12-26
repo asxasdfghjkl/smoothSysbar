@@ -509,6 +509,9 @@ impl App {
                     crate::update::fetch(&self.link, r, self.run.trial);
                 }
             }
+            Act::BatteryRefresh => {
+                jobs::battery_hub(&self.link, true);
+            }
             Act::ColorPicker => {
                 self.close(false);
                 crate::pick::colour(&self.link);

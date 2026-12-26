@@ -276,6 +276,12 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
         g::BATTERY[i.min(10)]
     }
 }
+/// A solid lightning bolt in `r`; the font's own is only an outline.
+fn bolt(p: &smooth_compose::Painter, r: Rect, col: Color) {
+    const SHAPE: [(f32, f32); 6] = [(0.68, 0.0), (0.18, 0.55), (0.47, 0.55), (0.30, 1.0), (0.84, 0.43), (0.55, 0.43)];
+    let pts: Vec<(f32, f32)> = SHAPE.iter().map(|(x, y)| (r.x + x * r.w, r.y + y * r.h)).collect();
+    p.polygon(&pts, col);
+}
 
 fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
     let c = f.c;
@@ -516,11 +522,11 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                         f.text(crate::views::widgets::hub_name(st, d), 13.0, 600, col);
                         f.gap(6.0);
                     }
-                    f.sized(&format!("{}%", level.unwrap_or(0)), "100%", 13.0, 600, col);
                     if d.charging {
-                        f.gap(3.0);
-                        f.icon(g::BOLT, 12.0, c.good);
+                        f.add(11.0, |ui, r| bolt(ui.p, r.center(10.0, 13.0), c.warn));
+                        f.gap(4.0);
                     }
+                    f.sized(&format!("{}%", level.unwrap_or(0)), "100%", 13.0, 600, col);
                 }
             }
         }
