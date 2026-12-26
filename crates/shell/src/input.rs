@@ -158,7 +158,7 @@ impl App {
                 self.slide(&s, r, thick, x);
             }
             Grab::Text(f, slot) => {
-                let (f, slot) = (*f, *slot);
+                let (f, slot) = (f.clone(), *slot);
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
@@ -364,9 +364,10 @@ impl App {
                 Grab::Slide(s.clone(), r, thick)
             }
             (Act::Field(f), Button::Left) => {
-                self.set_field(Some(*f));
-                self.place_caret(n, slot, *f, x, win::held(VK_SHIFT));
-                Grab::Text(*f, slot)
+                let f = f.clone();
+                self.set_field(Some(f.clone()));
+                self.place_caret(n, slot, f.clone(), x, win::held(VK_SHIFT));
+                Grab::Text(f, slot)
             }
             _ => {
                 if button == Button::Left && matches!(slot, Slot::Bar(_)) {
@@ -638,14 +639,14 @@ impl App {
             return;
         }
         self.commit_field();
-        self.st.field = f;
-        if let Some(f) = f {
-            self.st.drafts.entry(f).or_default();
+        if let Some(f) = &f {
+            self.st.drafts.entry(f.clone()).or_default();
         }
+        self.st.field = f;
         self.dirty |= topic::EDIT;
     }
     fn place_caret(&mut self, n: usize, slot: Slot, f: Field, x: f32, select: bool) {
-        let Some((left, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f).map(|(r, q)| (r.x + s.rect.x, q))) else { return };
+        let Some((left, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(&f).map(|(r, q)| (r.x + s.rect.x, q))) else { return };
         let sh = self.gfx.shared.clone();
         let Some(t) = self.st.drafts.get_mut(&f) else { return };
         let shown = if f == Field::WifiPassword { "•".repeat(t.len()) } else { t.text.clone() };
@@ -655,7 +656,7 @@ impl App {
     /// Typing into a field; `true` when it changed the text.
     fn edit_key(&mut self, f: Field, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
         let host = self.link_host();
-        let t = self.st.drafts.entry(f).or_default();
+        let t = self.st.drafts.entry(f.clone()).or_default();
         let before = t.text.clone();
         match k {
             VK_LEFT => t.go(if ctrl { Move::WordLeft } else { Move::Left }, shift),
@@ -695,9 +696,9 @@ impl App {
         if self.st.field.is_none() {
             self.set_field(self.home_field());
         }
-        let Some(f) = self.st.field else { return };
+        let Some(f) = self.st.field.clone() else { return };
         self.show_focus(None);
-        self.st.drafts.entry(f).or_default().insert(c.encode_utf8(&mut [0; 4]));
+        self.st.drafts.entry(f.clone()).or_default().insert(c.encode_utf8(&mut [0; 4]));
         self.dirty |= topic::EDIT;
         self.edited(f);
     }
@@ -705,7 +706,7 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
-                (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
+                (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(Field::Search)), 0);
                 self.later(Tick::Files, 120);
                 self.dirty |= topic::SEARCH;
             }
@@ -729,11 +730,12 @@ impl App {
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
-                match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                match self.st.field.clone() {
+                    Some(f) if !self.st.draft(f.clone()).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                        let key = f.clone();
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
-                        self.edited(f);
+                        self.edited(key);
                     }
                     Some(Field::WifiPassword) => {
                         self.set_field(None);
@@ -762,7 +764,7 @@ impl App {
                         let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_))).map(|m| m.2.clone());
                         self.act(admin.unwrap_or(h.act), self.keyboard());
                     }
-                } else if let Some(f) = self.st.field {
+                } else if let Some(f) = self.st.field.clone() {
                     self.submit(f);
                 } else if let Some(What::Welcome(n)) = self.panel() {
                     let next = if *n < 2 { Act::Open(What::Welcome(n + 1)) } else { Act::Close };
@@ -774,8 +776,8 @@ impl App {
             VK_APPS | VK_F10 if (k == VK_APPS || shift) && !menu => return self.press_focus(true),
             _ => {}
         }
-        if let (Some(f), None) = (self.st.field, self.focus) {
-            if self.edit_key(f, k, ctrl, shift) {
+        if let (Some(f), None) = (self.st.field.clone(), self.focus) {
+            if self.edit_key(f.clone(), k, ctrl, shift) {
                 self.edited(f);
             }
             if !matches!(k, VK_UP | VK_DOWN) {
@@ -818,7 +820,7 @@ impl App {
             None if by < 0 => all.len() - 1,
             // From a field to what comes after it.
             None => {
-                let field = self.st.field.and_then(|f| all.iter().position(|p| matches!(s.page.spot(*p).map(|s| &s.act), Some(Act::Field(g)) if *g == f)));
+                let field = self.st.field.as_ref().and_then(|f| all.iter().position(|p| matches!(s.page.spot(*p).map(|s| &s.act), Some(Act::Field(g)) if g == f)));
                 field.map_or(0, |i| (i + 1) % all.len())
             }
         };
@@ -831,7 +833,7 @@ impl App {
         let all: Vec<(Place, Rect)> = s.page.order().into_iter().filter_map(|p| Some((p, s.page.place(p)?))).collect();
         let here = match self.focus.filter(|f| f.1 == slot).and_then(|f| s.page.place(f.2)) {
             Some(r) => r,
-            None => match self.st.field.and_then(|f| s.page.edit(f)) {
+            None => match self.st.field.as_ref().and_then(|f| s.page.edit(f)) {
                 Some((r, _)) => r,
                 None => return self.step(1),
             },
@@ -1132,10 +1134,11 @@ impl App {
                 self.slide_end(x);
             }
             (Ask::Text(t), Act::Field(f)) => {
-                self.set_field(Some(*f));
-                self.st.drafts.insert(*f, TextBox::new(&t));
+                let f = f.clone();
+                self.set_field(Some(f.clone()));
+                self.st.drafts.insert(f.clone(), TextBox::new(&t));
                 self.dirty |= topic::EDIT;
-                self.edited(*f);
+                self.edited(f);
             }
             _ => self.act(s.act, At { monitor: self.screens[n].m.id, slot, from: r, x: r.x, y: r.bottom() }),
         }

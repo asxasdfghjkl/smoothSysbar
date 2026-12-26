@@ -613,8 +613,8 @@ impl Page {
         top.into_iter().chain((0..b.out.spots.len()).map(Place::Body)).chain(bottom).collect()
     }
     /// The place of a field's text on the page and the size of its letters.
-    pub fn edit(&self, f: Field) -> Option<(Rect, f32)> {
-        let find = |o: &Out| o.edits.iter().find(|e| e.0 == f).map(|e| (e.1, e.2));
+    pub fn edit(&self, f: &Field) -> Option<(Rect, f32)> {
+        let find = |o: &Out| o.edits.iter().find(|e| &e.0 == f).map(|e| (e.1, e.2));
         find(&self.out).or_else(|| {
             let b = self.body.as_ref()?;
             find(&b.out).map(|(r, s)| (r.offset(b.area.x, b.area.y - b.scroll), s))

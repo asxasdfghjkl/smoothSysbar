@@ -280,6 +280,11 @@ pub struct BatteryCfg {
     pub all_on_bar: bool,
     /// Battery Hub's executable, for opening it. Empty uses the path Battery Hub saved.
     pub exe: String,
+    /// Custom display names by device id; empty or missing uses the name Battery Hub reports.
+    pub names: BTreeMap<String, String>,
+    /// Icons by device id: a built-in kind (`mouse`, `keyboard`, `headset`, `gamepad`,
+    /// `speaker`) or a picture file; missing uses the device's kind.
+    pub icons: BTreeMap<String, String>,
 }
 
 /// A named snapshot of the bar and the home panel.
@@ -613,6 +618,16 @@ mod tests {
         c.bar.pins = Some(vec!["a".into()]);
         c.profiles.items.insert("Work".into(), Profile { bar: Bar { edge: Edge::Top, ..Bar::default() }, home: Home::default() });
         c.profiles.screens.insert("\\\\.\\DISPLAY1".into(), "Work".into());
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn battery_names_and_icons_round_trip() {
+        let mut c = Config::default();
+        c.battery.names.insert("logitech:0AC4:FF".into(), "耳機".into());
+        c.battery.icons.insert("logitech:0AC4:FF".into(), "headset".into());
+        c.battery.icons.insert("rapoo:1".into(), r"C:\icons\mouse.png".into());
+        c.battery.hidden.push("tsg:2".into());
+        c.battery.all_on_bar = true;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

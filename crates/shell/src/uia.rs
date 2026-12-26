@@ -113,8 +113,8 @@ pub fn publish(a: &App) {
             out.nodes.push(node.clone());
             for p in f.page.order() {
                 let (Some(spot), Some(r)) = (f.page.spot(p), f.page.place(p)) else { continue };
-                let field = match spot.act {
-                    Act::Field(x) => Some(x),
+                let field = match &spot.act {
+                    Act::Field(x) => Some(x.clone()),
                     _ => None,
                 };
                 let id = encode(slot, p);
@@ -129,8 +129,8 @@ pub fn publish(a: &App) {
                     role: Some(spot.role),
                     r: px(r.offset(f.rect.x, f.rect.y)),
                     value: spot.value,
-                    text: field.map(|x| if x == Field::WifiPassword { String::new() } else { a.st.draft(x).to_string() }),
-                    secret: field == Some(Field::WifiPassword),
+                    text: field.as_ref().map(|x| if *x == Field::WifiPassword { String::new() } else { a.st.draft(x.clone()).to_string() }),
+                    secret: field.as_ref() == Some(&Field::WifiPassword),
                     hidden,
                 });
             }

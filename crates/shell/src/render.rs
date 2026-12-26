@@ -585,6 +585,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             hub("tsg908:026F", "Taidu TSG908", None, false, false, "mouse", "wireless24", 20),
         ],
     });
+    st.cfg.battery.names.insert("logitech:0AC4:FF".into(), "G535 耳機".into());
+    st.cfg.battery.icons.insert("tsg908:026F".into(), "keyboard".into());
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
     st.mode = Some(os::power::Mode::Balanced);
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];

@@ -305,14 +305,14 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
-        let on = self.st.field == Some(f);
+        let on = self.st.field.as_ref() == Some(&f);
         self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
         let mut a = r.inset(14.0, 0.0);
         if let Some(gl) = glyph {
             self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
             a.cut_left(8.0);
         }
-        let s = self.spot(r, placeholder, 14.0, Act::Field(f));
+        let s = self.spot(r, placeholder, 14.0, Act::Field(f.clone()));
         s.role = Role::Field;
         s.glow = None;
         self.edit(a, f, placeholder, size);
@@ -321,7 +321,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn edit(&mut self, a: Rect, f: Field, placeholder: &str, size: f32) {
         let empty = Default::default();
         let t = self.st.drafts.get(&f).unwrap_or(&empty);
-        let on = self.st.field == Some(f);
+        let on = self.st.field.as_ref() == Some(&f);
         let secret = f == Field::WifiPassword;
         let mask = |s: String| if secret { "•".repeat(s.chars().count()) } else { s };
         let shown = mask(t.text.clone());

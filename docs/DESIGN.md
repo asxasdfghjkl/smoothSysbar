@@ -225,6 +225,8 @@ Battery Hub serves `\\.\pipe\BatteryHub.State` for the current user only: one UT
 
 The island polls only while it is on a bar, or its panel or settings page is open: every 5 seconds on a bar, every 2 seconds with the panel open, and opening the panel sends `refresh:true`. `core/battery.rs` parses the reply and picks what to show: the bar shows the online device with the lowest level (or all of them, by settings), coloured by that device's own low-battery threshold, and the panel lists every device the settings do not hide, the most urgent first.
 
+Each device can be given a custom display name and icon by its Battery Hub id in `[battery]` (`names` and `icons`): an icon is one of the built-in kinds (`mouse`, `keyboard`, `headset`, `gamepad`) or a picture file chosen from the settings. Names and icons fall back to what Battery Hub reports (and its device kind) when not set.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its

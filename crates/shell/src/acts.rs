@@ -114,17 +114,25 @@ impl App {
                 });
             }
             Act::ChooseIcon(id) => {
-                self.close(false);
+                if !matches!(self.panel(), Some(What::Settings(Page::Battery))) {
+                    self.close(false);
+                }
                 jobs::choose_icon(&self.link, id);
             }
             Act::ResetIcon(id) => {
                 let screen = self.screen_key(at.monitor);
-                self.set(move |c| match &screen {
-                    Some(k) => {
-                        c.bar_for_mut(k).icons.remove(&id);
-                    }
-                    None => {
-                        c.bar.icons.remove(&id);
+                self.set(move |c| {
+                    if let Some(dev) = id.strip_prefix(DEVICE_ICON) {
+                        c.battery.icons.remove(dev);
+                    } else {
+                        match &screen {
+                            Some(k) => {
+                                c.bar_for_mut(k).icons.remove(&id);
+                            }
+                            None => {
+                                c.bar.icons.remove(&id);
+                            }
+                        }
                     }
                 });
             }
@@ -588,12 +596,13 @@ impl App {
 
     /// Enter in a field, or the button next to it.
     pub fn submit(&mut self, f: Field) {
-        let text = self.st.draft(f).trim().to_string();
-        let clear = |a: &mut App| {
-            a.st.drafts.insert(f, TextBox::default());
+        let text = self.st.draft(f.clone()).trim().to_string();
+        let key = f.clone();
+        let clear = move |a: &mut App| {
+            a.st.drafts.insert(key.clone(), TextBox::default());
             a.dirty |= topic::EDIT;
         };
-        match f {
+        match f.clone() {
             Field::Search | Field::Filter | Field::Clips => {}
             Field::Profile => {
                 if !text.is_empty() {
@@ -617,7 +626,7 @@ impl App {
                 let Some(e) = quickadd::parse(&text, today) else { return };
                 // On another day's page a day has to be named only to mean a different one.
                 let day = if f == Field::Agenda && e.day == today { self.st.day } else { e.day };
-                match (f, e.minutes) {
+                match (f.clone(), e.minutes) {
                     (Field::Todo, None) => {
                         self.st.todos.push(Todo { text: e.title, done: false, day });
                         self.todos_changed();
@@ -685,7 +694,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github | Field::BatteryExe => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::BatteryExe | Field::DeviceName(_) => self.set_field(None),
         }
     }
     /// Rebuild the screens after a profile or screen assignment changed.
@@ -698,8 +707,8 @@ impl App {
     }
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
-        let Some(f) = self.st.field else { return };
-        let t = self.st.draft(f).trim().to_string();
+        let Some(f) = self.st.field.clone() else { return };
+        let t = self.st.draft(f.clone()).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
@@ -709,6 +718,13 @@ impl App {
                 self.set(|c| c.feeds.github = name)
             }
             Field::BatteryExe => self.set(|c| c.battery.exe = t),
+            Field::DeviceName(id) => self.set(|c| {
+                if t.is_empty() {
+                    c.battery.names.remove(&id);
+                } else {
+                    c.battery.names.insert(id, t);
+                }
+            }),
             _ => {}
         }
     }

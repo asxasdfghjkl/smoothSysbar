@@ -970,6 +970,7 @@ impl App {
                     st.hub = s;
                     self.dirty |= topic::HUB;
                 }
+                st.seed_device_drafts();
             }
             Msg::Limits(accounts, found) => {
                 if st.accounts != accounts || st.found != found {
@@ -1019,9 +1020,18 @@ impl App {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
             }
-            Msg::ChosenIcon(id, path) => self.set(move |c| {
-                c.bar.icons.insert(id.clone(), path.clone());
-            }),
+            Msg::ChosenIcon(id, path) => {
+                if let Some(dev) = id.strip_prefix(DEVICE_ICON) {
+                    let dev = dev.to_string();
+                    self.set(move |c| {
+                        c.battery.icons.insert(dev.clone(), path.clone());
+                    });
+                } else {
+                    self.set(move |c| {
+                        c.bar.icons.insert(id.clone(), path.clone());
+                    });
+                }
+            }
             Msg::Picked(p) => self.picked(p),
         }
     }
@@ -1522,6 +1532,7 @@ impl App {
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
                 if matches!(w, What::Settings(Page::Battery)) {
+                    self.st.seed_device_drafts();
                     jobs::battery_hub(&self.link, false);
                     self.after(Tick::BatteryHub, 5000);
                 }

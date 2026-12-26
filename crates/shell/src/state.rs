@@ -103,7 +103,7 @@ pub enum Tab {
     Notes,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
     Todo,
@@ -124,7 +124,12 @@ pub enum Field {
     Profile,
     /// Path to Battery Hub's executable.
     BatteryExe,
+    /// Custom display name of one Battery Hub device.
+    DeviceName(String),
 }
+
+/// Prefix for a chosen picture of a Battery Hub device rather than an app.
+pub const DEVICE_ICON: &str = "device:";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
@@ -544,6 +549,17 @@ impl State {
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
+    }
+    /// Make sure every Battery Hub device has a draft for its custom name, keeping what is already typed.
+    pub fn seed_device_drafts(&mut self) {
+        let Some(snap) = &self.hub else { return };
+        for d in &snap.devices {
+            let key = Field::DeviceName(d.id.clone());
+            if !self.drafts.contains_key(&key) {
+                let current = self.cfg.battery.names.get(&d.id).cloned().unwrap_or_default();
+                self.drafts.insert(key, TextBox::new(&current));
+            }
+        }
     }
     /// Which of the listed clips to begin with: the one copied last. Those kept for good stand above
     /// it. In a search the best is always the first.

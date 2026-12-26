@@ -549,6 +549,22 @@ fn kind_glyph(kind: &str) -> char {
     }
 }
 
+/// The name a device shows: the custom one from the settings, else the one Battery Hub reports.
+pub fn hub_name<'a>(st: &'a State, d: &'a HubDevice) -> &'a str {
+    st.cfg.battery.names.get(&d.id).map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(d.name.as_str())
+}
+
+fn hub_icon_glyph(kind: &str, choice: Option<&str>) -> char {
+    match choice {
+        Some("mouse") => g::MOUSE,
+        Some("keyboard") => g::KEYBOARD,
+        Some("headset") => g::HEADPHONES,
+        Some("gamepad") => g::GAMEPAD,
+        Some("speaker") => g::SPEAKER,
+        _ => kind_glyph(kind),
+    }
+}
+
 fn connection_name(c: &str) -> &'static str {
     match c {
         "wired" => tr("Wired"),
@@ -612,9 +628,16 @@ fn hub_row(ui: &mut Ui, r: Rect, d: &HubDevice) {
     };
     let w = ui.p.measure(&state_text, 13.5, 600) + 4.0;
     ui.right(&state_text, top.cut_right(w), 13.5, 600, col);
-    ui.p.icon(kind_glyph(&d.kind), top.cut_left(22.0), 16.0, if d.online { c.dim } else { c.faint });
+    let icon = top.cut_left(22.0);
+    let choice = st.cfg.battery.icons.get(&d.id).map(|s| s.as_str()).filter(|s| !s.is_empty());
+    match choice.filter(|s| s.contains(":\\")) {
+        Some(path) => ui.picture(&IconRef::File(path.to_string()), icon),
+        None => {
+            ui.p.icon(hub_icon_glyph(&d.kind, choice), icon, 16.0, if d.online { c.dim } else { c.faint });
+        }
+    }
     top.cut_left(8.0);
-    ui.text(&d.name, top, 13.5, 600, if d.online { c.text } else { c.dim });
+    ui.text(hub_name(st, d), top, 13.5, 600, if d.online { c.text } else { c.dim });
     let line = q.cut_top(14.0);
     let mut parts: Vec<String> = Vec::new();
     let conn = connection_name(&d.connection);

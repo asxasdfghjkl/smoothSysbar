@@ -601,7 +601,7 @@ fn rows(l: &mut List, p: Page) {
                         };
                         let id = d.id.clone();
                         l.switch(
-                            &d.name,
+                            super::widgets::hub_name(st, d),
                             &sub,
                             on,
                             Act::Set(Rc::new(move |c| {
@@ -612,6 +612,46 @@ fn rows(l: &mut List, p: Page) {
                                 }
                             })),
                         );
+                        let field = Field::DeviceName(d.id.clone());
+                        l.field(tr("Display name"), &d.name, field, &d.name);
+                        let choice = cfg.battery.icons.get(&d.id).map(|s| s.as_str()).unwrap_or("");
+                        let ctl = 5.0 * 34.0 + 4.0 * 4.0;
+                        if let Some(q) = l.row(tr("Icon"), "", ctl) {
+                            let ui = &mut *l.ui;
+                            let mut x = q.right() - ctl;
+                            for (value, glyph, label) in [
+                                ("", g::RESTART, "Automatic"),
+                                ("mouse", g::MOUSE, "Mouse"),
+                                ("keyboard", g::KEYBOARD, "Keyboard"),
+                                ("headset", g::HEADPHONES, "Headset"),
+                                ("gamepad", g::GAMEPAD, "Gamepad"),
+                            ] {
+                                let r = rect(x, q.cy() - 15.0, 34.0, 30.0);
+                                let on = choice == value;
+                                ui.p.fill(r, 9.0, if on { ui.c.accent.alpha(0.26) } else { ui.c.track });
+                                ui.p.icon(glyph, r, 15.0, if on { ui.c.accent } else { ui.c.dim });
+                                let id = d.id.clone();
+                                let v = value.to_string();
+                                let act = Act::Set(Rc::new(move |c: &mut Config| {
+                                    if v.is_empty() {
+                                        c.battery.icons.remove(&id);
+                                    } else {
+                                        c.battery.icons.insert(id.clone(), v.clone());
+                                    }
+                                }));
+                                let s = ui.spot(r, tr(label), 9.0, act);
+                                s.role = Role::Radio(on);
+                                s.tip = Some(tr(label).into());
+                                x += 38.0;
+                            }
+                        }
+                        let key = format!("{DEVICE_ICON}{}", d.id);
+                        match cfg.battery.icons.get(&d.id).filter(|s| s.contains(":\\")) {
+                            Some(path) => {
+                                l.buttons(tr("Picture"), &smooth_platform::util::file_stem(path), &[(tr("Change icon…"), Act::ChooseIcon(key.clone())), (tr("Original icon"), Act::ResetIcon(key))]);
+                            }
+                            None => l.button(tr("Picture"), tr("A picture instead of the built-in icon"), tr("Change icon…"), Act::ChooseIcon(key)),
+                        }
                     }
                 }
                 None => l.note(tr("Start Battery Hub to see its devices here.")),

@@ -114,7 +114,7 @@ fn detail(st: &State, i: Island) -> String {
         Island::Battery => match &st.hub {
             None => tr("Battery Hub is not running").into(),
             Some(snap) => match snap.lowest(&st.cfg.battery.hidden) {
-                Some(d) => format!("{} {}%", d.name, d.reading().unwrap_or(0)),
+                Some(d) => format!("{} {}%", crate::views::widgets::hub_name(st, d), d.reading().unwrap_or(0)),
                 None if snap.ordered(&st.cfg.battery.hidden).is_empty() => tr("No devices").into(),
                 None => tr("No readings").into(),
             },
