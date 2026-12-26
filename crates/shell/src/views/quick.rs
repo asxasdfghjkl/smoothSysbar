@@ -15,7 +15,7 @@ const TRAY_COLS: usize = 8;
 fn tray(st: &State, monitor: isize) -> Vec<usize> {
     let bar = st.displays.iter().find(|d| d.id == monitor).map_or(&st.cfg.bar, |d| st.cfg.bar_for(&d.key));
     if bar.order.contains(&Island::Tray) {
-        super::bar::unpinned_tray(st, bar)
+        vec![]
     } else {
         super::bar::ordered_tray(st, bar, (0..st.tray.len()).filter(|i| super::bar::tray_shown(st, *i)))
     }
@@ -223,24 +223,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
     shortcuts(ui, tiles);
     let icons = tray(st, ui.ctx.monitor);
     if !icons.is_empty() {
-        let keys: Vec<String> = icons.iter().filter_map(|i| st.tray_keys.get(*i).filter(|k| !k.is_empty()).cloned()).collect();
-        let screen = st.displays.iter().find(|d| d.id == ui.ctx.monitor).map(|d| d.key.clone()).unwrap_or_default();
-        let act = Act::Set(Rc::new(move |c| {
-            let bar = c.bar_for_mut(&screen);
-            if !bar.order.contains(&Island::Tray) {
-                let at = bar.order.iter().position(|i| *i == Island::Apps).unwrap_or(bar.order.len());
-                bar.order.insert(at, Island::Tray);
-                bar.tray_pins.clear();
-            } else if !bar.tray_pins.is_empty() {
-                for k in &keys {
-                    if !bar.tray_pins.contains(k) {
-                        bar.tray_pins.push(k.clone());
-                    }
-                }
-            }
-        }));
         let mut head = a.cut_top(28.0);
-        let s = ui.icon_button(head.cut_right(30.0).center(26.0, 26.0), g::PIN, tr("Show on the bar"), act);
+        let s = ui.icon_button(head.cut_right(30.0).center(26.0, 26.0), g::PIN, tr("Show on the bar"), Act::Open(What::Settings(Page::Tray)));
         s.tip = Some(tr("Show on the bar").into());
         ui.text(tr("In the background"), head.inset(4.0, 0.0), 12.5, 600, c.dim);
         for row in icons.chunks(TRAY_COLS) {
@@ -510,6 +494,21 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_island_takes_over_the_background_icons() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        let mut icon = smooth_platform::tray::Icon::default();
+        icon.pin_key = "app:chat:1".into();
+        icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+        st.tray_keys.push("app:chat:1".into());
+        st.tray.push(icon);
+        st.cfg.bar.order = vec![Island::Status];
+        assert_eq!(tray(&st, 1), vec![0]);
+        st.cfg.bar.order.push(Island::Tray);
+        assert!(tray(&st, 1).is_empty());
+    }
 
     #[test]
     fn sound_panel_grows_with_microphones_and_effects() {

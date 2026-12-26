@@ -278,8 +278,9 @@ The settings sidebar keeps only global categories (General, Profiles, Appearance
 
 `bar.tray_pins` keeps `tray::Icon::key()` values, made of the owner program and the icon's GUID or callback id, so pins
 survive restarts. `Island::Tray` paints those icons as sprites on the bar, so the one being dragged follows the pointer and the others glide to their new order; while the island is on and no pins are saved, all
-icons from "In the background" show there. Pinned icons are left out of Quick settings' "In the background" list, and
-switching off the System tray island clears its pins. Individual switches in Settings → Bar move icons between the two.
+background icons show there. While the System tray island is on, Quick settings leaves "In the background" out entirely;
+with the island off, the status panel lists every background icon there. The pin button beside that heading opens
+Settings → System tray, whose switches move icons to and from the bar. Switching off the System tray island clears its pins.
 
 ## Sound
 
