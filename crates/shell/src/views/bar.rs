@@ -111,6 +111,14 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Battery => match &st.hub {
+            None => tr("Battery Hub is not running").into(),
+            Some(snap) => match snap.lowest(&st.cfg.battery.hidden) {
+                Some(d) => format!("{} {}%", d.name, d.reading().unwrap_or(0)),
+                None if snap.ordered(&st.cfg.battery.hidden).is_empty() => tr("No devices").into(),
+                None => tr("No readings").into(),
+            },
+        },
         _ => String::new(),
     }
 }
@@ -148,6 +156,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Battery => w("Device battery"),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -249,6 +258,20 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
         g::CHARGING[i.min(10)]
     } else {
         g::BATTERY[i.min(10)]
+    }
+}
+/// The battery icon of a device Battery Hub knows, charging or not; unknown when there is no level.
+pub fn hub_glyph(level: Option<u8>, charging: bool) -> char {
+    match level {
+        Some(l) => {
+            let i = ((l as usize + 5) / 10).min(10);
+            if charging {
+                g::CHARGING[i]
+            } else {
+                g::BATTERY[i]
+            }
+        }
+        None => g::BATTERY[10],
     }
 }
 
@@ -420,6 +443,34 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             });
             f.gap(5.0);
             return;
+        }
+        Island::Battery => {
+            let hidden = &st.cfg.battery.hidden;
+            let listed: Vec<&smooth_core::battery::Device> = match &st.hub {
+                None => vec![],
+                Some(snap) if st.cfg.battery.all_on_bar => snap.ordered(hidden).into_iter().filter(|d| d.reading().is_some()).collect(),
+                Some(snap) => snap.lowest(hidden).into_iter().collect(),
+            };
+            if listed.is_empty() {
+                f.icon(g::BATTERY[10], 17.0, c.faint);
+            } else {
+                for (n, d) in listed.iter().enumerate() {
+                    if n > 0 {
+                        f.gap(8.0);
+                    }
+                    let level = d.reading();
+                    let col = if d.low() {
+                        c.bad
+                    } else if d.charging {
+                        c.good
+                    } else {
+                        c.text
+                    };
+                    f.icon(hub_glyph(level, d.charging), 17.0, col);
+                    f.gap(3.0);
+                    f.sized(&format!("{}%", level.unwrap_or(0)), "100%", 12.5, 400, c.dim);
+                }
+            }
         }
         Island::Tray => {
             for i in pinned_tray(st, bar) {

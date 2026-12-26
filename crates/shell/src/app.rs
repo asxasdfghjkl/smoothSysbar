@@ -68,6 +68,8 @@ pub enum Tick {
     Calendars,
     Github,
     Limits,
+    /// Ask Battery Hub for its devices.
+    BatteryHub,
     Agents,
     /// Is there a new version?
     Update,
@@ -302,7 +304,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::BatteryHub, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -601,6 +603,16 @@ impl App {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 let ai_on_bar = self.st.cfg.bar.order.contains(&Island::Ai) || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).order.contains(&Island::Ai));
                 self.after(Tick::Limits, if ai_on_bar { 60_000 } else { 600_000 });
+            }
+            Tick::BatteryHub => {
+                let panel = self.shown.panel.as_ref().map(|p| &p.what);
+                let widget = matches!(panel, Some(What::Widget(Island::Battery)));
+                let settings = matches!(panel, Some(What::Settings(Page::Battery)));
+                let on_bar = self.st.cfg.bar.order.contains(&Island::Battery) || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).order.contains(&Island::Battery));
+                if widget || settings || on_bar {
+                    jobs::battery_hub(&self.link, false);
+                    self.after(Tick::BatteryHub, if widget { 2000 } else { 5000 });
+                }
             }
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -952,6 +964,12 @@ impl App {
             Msg::Github(v) => {
                 st.github = v;
                 self.dirty |= topic::GITHUB;
+            }
+            Msg::BatteryHub(s) => {
+                if st.hub != s {
+                    st.hub = s;
+                    self.dirty |= topic::HUB;
+                }
             }
             Msg::Limits(accounts, found) => {
                 if st.accounts != accounts || st.found != found {
@@ -1483,6 +1501,10 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Battery) => {
+                jobs::battery_hub(&self.link, true);
+                self.after(Tick::BatteryHub, 2000);
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -1493,12 +1515,16 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::BatteryExe, &c.battery.exe)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.drafts.insert(Field::Profile, TextBox::default());
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
+                if matches!(w, What::Settings(Page::Battery)) {
+                    jobs::battery_hub(&self.link, false);
+                    self.after(Tick::BatteryHub, 5000);
+                }
             }
             _ => {}
         }
@@ -1865,6 +1891,10 @@ impl App {
             });
         if style_changed {
             self.after(Tick::Restyle, 0);
+        }
+        let hub_on_bar = now.bar.order.contains(&Island::Battery) || keys.iter().any(|k| now.bar_for(k).order.contains(&Island::Battery));
+        if hub_on_bar && !self.waiting(Tick::BatteryHub) {
+            self.after(Tick::BatteryHub, 0);
         }
         self.dirty = topic::ALL;
     }

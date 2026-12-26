@@ -685,7 +685,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::BatteryExe => self.set_field(None),
         }
     }
     /// Rebuild the screens after a profile or screen assignment changed.
@@ -708,6 +708,7 @@ impl App {
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.github = name)
             }
+            Field::BatteryExe => self.set(|c| c.battery.exe = t),
             _ => {}
         }
     }

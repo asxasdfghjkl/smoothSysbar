@@ -96,11 +96,25 @@ pub enum Island {
     Github,
     ScreenTime,
     Wallpaper,
+    Battery,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Tray, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper];
+    pub const ALL: &'static [Island] = &[
+        Island::Status,
+        Island::Pill,
+        Island::Tray,
+        Island::Apps,
+        Island::Memory,
+        Island::Cpu,
+        Island::Disk,
+        Island::Network,
+        Island::Ai,
+        Island::Github,
+        Island::ScreenTime,
+        Island::Wallpaper,
+        Island::Battery,
+    ];
     /// Kept in the layout while present: tight space drops the widgets before these.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -120,6 +134,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub battery: BatteryCfg,
     pub profiles: Profiles,
 }
 
@@ -253,6 +268,18 @@ pub struct Ai {
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
+}
+
+/// Battery Hub's device battery levels: what not to show, and how much of it on the bar.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BatteryCfg {
+    /// Ids of devices not shown on the bar or in the panel.
+    pub hidden: Vec<String>,
+    /// Show every device on the bar, not only the one with the lowest level.
+    pub all_on_bar: bool,
+    /// Battery Hub's executable, for opening it. Empty uses the path Battery Hub saved.
+    pub exe: String,
 }
 
 /// A named snapshot of the bar and the home panel.
@@ -428,6 +455,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            battery: section(&t, "battery"),
             profiles: section(&t, "profiles"),
         };
         c.repair();

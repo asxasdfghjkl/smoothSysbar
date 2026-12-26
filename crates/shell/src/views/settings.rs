@@ -29,6 +29,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Weather => (g::SUN, tr("Weather")),
         Page::Github => (g::CODE, "GitHub"),
+        Page::Battery => (g::BATTERY[7], tr("Device battery")),
     }
 }
 
@@ -255,6 +256,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Battery => tr("Device battery"),
     }
 }
 
@@ -355,6 +357,7 @@ fn rows(l: &mut List, p: Page) {
                     Island::Status => Some(Page::Weather),
                     Island::Ai => Some(Page::Ai),
                     Island::Github => Some(Page::Github),
+                    Island::Battery => Some(Page::Battery),
                     _ => None,
                 };
                 let act = bar_act(&screen, move |b| if on { b.order.retain(|x| *x != i) } else { b.order.push(i) });
@@ -566,6 +569,53 @@ fn rows(l: &mut List, p: Page) {
         Page::Github => {
             l.section("GitHub");
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+        }
+        Page::Battery => {
+            l.section("Battery Hub");
+            match &st.hub {
+                Some(s) => {
+                    let n = s.ordered(&cfg.battery.hidden).len() as u64;
+                    let sub = plural(n, "device", "devices", ["urządzenie", "urządzenia", "urządzeń"], "台裝置");
+                    l.row(tr("Battery Hub is running"), &sub, 0.0);
+                }
+                None => {
+                    l.row(tr("Battery Hub is not running"), tr("Open Battery Hub to see device levels"), 0.0);
+                }
+            }
+            if let Some(exe) = super::widgets::hub_exe(st) {
+                l.button(tr("Open Battery Hub"), "", tr("Open"), Act::Url(exe));
+            }
+            l.field(tr("Battery Hub executable"), tr("Leave empty to use the path Battery Hub saved"), Field::BatteryExe, tr("Path to BatteryHub.App.exe"));
+            l.section(tr("On the bar"));
+            l.pick(tr("Show"), "", picks!(cfg.battery.all_on_bar, battery.all_on_bar; tr("Lowest device") => false, tr("All devices") => true));
+            l.section(tr("Devices"));
+            match &st.hub {
+                Some(s) if s.devices.is_empty() => l.note(tr("No devices in Battery Hub")),
+                Some(s) => {
+                    for d in s.ordered(&[]) {
+                        let on = !cfg.battery.hidden.contains(&d.id);
+                        let sub = match (d.online, d.level) {
+                            (true, Some(l)) => format!("{l}%"),
+                            (true, None) => tr("Unknown").to_string(),
+                            (false, _) => tr("Offline").to_string(),
+                        };
+                        let id = d.id.clone();
+                        l.switch(
+                            &d.name,
+                            &sub,
+                            on,
+                            Act::Set(Rc::new(move |c| {
+                                if c.battery.hidden.contains(&id) {
+                                    c.battery.hidden.retain(|x| *x != id);
+                                } else {
+                                    c.battery.hidden.push(id.clone());
+                                }
+                            })),
+                        );
+                    }
+                }
+                None => l.note(tr("Start Battery Hub to see its devices here.")),
+            }
         }
         Page::Privacy => {
             l.section(tr("What stays here"));

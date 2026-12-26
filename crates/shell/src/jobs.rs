@@ -51,6 +51,8 @@ pub enum Msg {
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
+    /// Battery Hub's devices; `None` when it is not running or did not answer.
+    BatteryHub(Option<smooth_core::battery::Snapshot>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -432,6 +434,16 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         link.send(Msg::Limits(all, found));
     });
 }
+/// Asks Battery Hub for the battery levels of the devices it watches. `refresh` wakes its poll
+/// threads, for a fresh reading when its panel is opened.
+pub fn battery_hub(link: &Link, refresh: bool) {
+    let link = link.clone();
+    thread("battery hub", move || {
+        let state = os::battery_hub::state(refresh).and_then(|text| smooth_core::battery::parse(&text));
+        link.send(Msg::BatteryHub(state));
+    });
+}
+
 /// A page, asked for at most every five minutes.
 fn fetched(url: &str, token: Option<&str>) -> String {
     static KEPT: Mutex<Vec<(String, Instant, String)>> = Mutex::new(vec![]);

@@ -2,8 +2,9 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::battery::Device as HubDevice;
 use smooth_core::config::{Count, Island, Number, Seat};
-use smooth_core::date::{span, Date, DAY};
+use smooth_core::date::{minutes, span, Date, DAY};
 use smooth_core::i18n::{capital, plural, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
@@ -34,6 +35,17 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
+            Island::Battery => {
+                let n = hub_list(st).len();
+                let h = if st.hub.is_none() {
+                    254.0
+                } else if n == 0 {
+                    230.0
+                } else {
+                    PAD * 2.0 + 34.0 + n as f32 * 68.0 + 4.0
+                };
+                (404.0, h.min(max).min(620.0))
+            }
             Island::Apps => {
                 let n = st.tasks.len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
@@ -136,6 +148,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
+        Island::Battery => battery(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
             a.cut_top(4.0);
@@ -503,6 +516,129 @@ fn screen(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+/// The devices Battery Hub knows, not hidden in settings.
+fn hub_list(st: &State) -> Vec<&HubDevice> {
+    st.hub.as_ref().map(|s| s.ordered(&st.cfg.battery.hidden)).unwrap_or_default()
+}
+
+/// Where Battery Hub's executable is: the settings, else the path Battery Hub saves for itself.
+pub fn hub_exe(st: &State) -> Option<String> {
+    let own = st.cfg.battery.exe.trim();
+    if !own.is_empty() {
+        return Some(own.to_string());
+    }
+    let saved = smooth_platform::util::reg_text(windows::Win32::System::Registry::HKEY_CURRENT_USER, r"SOFTWARE\BatteryHub", "ExePath").unwrap_or_default();
+    let saved = saved.trim();
+    (saved.ends_with(".exe") && std::path::Path::new(saved).is_file()).then(|| saved.to_string())
+}
+
+fn kind_glyph(kind: &str) -> char {
+    match kind {
+        "headset" | "headphones" => g::HEADPHONES,
+        "keyboard" => g::KEYBOARD,
+        "mouse" => g::MOUSE,
+        "gamepad" | "controller" => g::GAMEPAD,
+        _ => g::BATTERY[10],
+    }
+}
+
+fn connection_name(c: &str) -> &'static str {
+    match c {
+        "wired" => tr("Wired"),
+        "wireless24" => "2.4G",
+        "bluetooth" => "Bluetooth",
+        _ => "",
+    }
+}
+
+fn battery(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
+    title(ui, &mut a, tr("Device battery"), "");
+    ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Battery)));
+    a.cut_top(4.0);
+    let Some(snap) = &st.hub else {
+        let foot = a.cut_bottom(36.0);
+        ui.empty(a, g::BATTERY[10], tr("Battery Hub is not running"), tr("Open Battery Hub to see device levels"));
+        match hub_exe(st) {
+            Some(exe) => {
+                ui.button(foot, None, tr("Open Battery Hub"), Kind::Primary, Act::Url(exe));
+            }
+            None => {
+                ui.center(tr("Set the path to Battery Hub in settings"), foot, 12.0, 400, c.faint);
+            }
+        }
+        return;
+    };
+    let list = snap.ordered(&st.cfg.battery.hidden);
+    if list.is_empty() {
+        ui.empty(a, g::BATTERY[10], tr("No devices"), tr("Add your devices in Battery Hub"));
+        return;
+    }
+    let n = list.len() as u64;
+    let sub = plural(n, "device", "devices", ["urządzenie", "urządzenia", "urządzeń"], "台裝置");
+    let w = ui.p.measure(&sub, 12.5, 400) + 4.0;
+    let mut h = rect(a.x, a.y - 30.0, a.w - 34.0, 24.0);
+    ui.right(&sub, h.cut_right(w), 12.5, 400, c.dim);
+    ui.out.body = Some((a, list.len() as f32 * 68.0 + 2.0));
+}
+
+fn hub_row(ui: &mut Ui, r: Rect, d: &HubDevice) {
+    let (st, c) = (ui.st, ui.c);
+    ui.card(r);
+    let mut q = r.inset(14.0, 9.0);
+    let level = d.reading();
+    let mut top = q.cut_top(20.0);
+    let state_text = match level {
+        Some(l) => format!("{l}%"),
+        None if !d.online => tr("Offline").to_string(),
+        None => tr("Unknown").to_string(),
+    };
+    let col = if d.low() {
+        c.bad
+    } else if !d.online || level.is_none() {
+        c.faint
+    } else if d.charging {
+        c.good
+    } else {
+        c.text
+    };
+    let w = ui.p.measure(&state_text, 13.5, 600) + 4.0;
+    ui.right(&state_text, top.cut_right(w), 13.5, 600, col);
+    ui.p.icon(kind_glyph(&d.kind), top.cut_left(22.0), 16.0, if d.online { c.dim } else { c.faint });
+    top.cut_left(8.0);
+    ui.text(&d.name, top, 13.5, 600, if d.online { c.text } else { c.dim });
+    let line = q.cut_top(14.0);
+    let mut parts: Vec<String> = Vec::new();
+    let conn = connection_name(&d.connection);
+    if !conn.is_empty() {
+        parts.push(conn.to_string());
+    }
+    if d.charging {
+        parts.push(tr("Charging").to_string());
+    }
+    if d.online && d.updated_at > 0 {
+        parts.push(format!("{} {}", tr("Updated"), st.clock(minutes(d.updated_at / 1000))));
+    }
+    ui.text(&parts.join(" · "), line, 11.5, 400, c.dim);
+    q.cut_top(2.0);
+    let bar = q.cut_top(6.0);
+    ui.p.fill(bar, 3.0, c.track);
+    if let Some(l) = level {
+        let v = l.min(100) as f32 / 100.0;
+        let col = if d.low() {
+            c.bad
+        } else if d.charging {
+            c.good
+        } else {
+            c.accent
+        };
+        if v > 0.0 {
+            ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(6.0), 6.0), 3.0, col);
+        }
+    }
+}
+
 /// All windows of one app, as live pictures.
 fn app_windows(ui: &mut Ui, id: &str) {
     let (st, c) = (ui.st, ui.c);
@@ -542,6 +678,15 @@ pub fn body(ui: &mut Ui, w: &What) {
         for p in &all {
             let r = a.cut_top(plan_height(p, utc(st)));
             plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
+        }
+        return;
+    }
+    if *w == What::Widget(Island::Battery) {
+        let list = hub_list(st);
+        for d in list {
+            a.cut_top(8.0);
+            let r = a.cut_top(60.0);
+            hub_row(ui, r, d);
         }
         return;
     }

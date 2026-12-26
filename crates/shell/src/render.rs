@@ -5,6 +5,7 @@ use crate::ui::*;
 use crate::{layout, views};
 use smooth_compose::{Bitmap, Gfx, Painter};
 use smooth_core::agents::{Agent, Phase};
+use smooth_core::battery::{Device as HubDevice, Snapshot as HubSnapshot};
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, Config, Island};
 use smooth_core::date::Date;
@@ -440,7 +441,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Battery, Island::Disk];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
@@ -561,6 +562,29 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     };
     st.wifi_ask = Some("Library".into());
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
+    let hub = |id: &str, name: &str, level, charging, online, kind: &str, connection: &str, low| HubDevice {
+        id: id.into(),
+        name: name.into(),
+        level,
+        charging,
+        online,
+        kind: kind.into(),
+        source: "logitech".into(),
+        connection: connection.into(),
+        approx: String::new(),
+        updated_at: st.now * 1000 - 40_000,
+        low_battery: low,
+    };
+    st.hub = Some(HubSnapshot {
+        version: 1,
+        generated_at: st.now * 1000,
+        devices: vec![
+            hub("logitech:0AC4:FF", "Logitech G535", Some(82), true, true, "headset", "wireless24", 50),
+            hub("rapoo:1462", "Rapoo VT3 V2", Some(34), false, true, "mouse", "wireless24", 20),
+            hub("flydigi:2401", "Vader 5 Pro", Some(70), false, true, "gamepad", "wired", 20),
+            hub("tsg908:026F", "Taidu TSG908", None, false, false, "mouse", "wireless24", 20),
+        ],
+    });
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
     st.mode = Some(os::power::Mode::Balanced);
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];

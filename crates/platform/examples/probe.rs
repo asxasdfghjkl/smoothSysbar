@@ -75,6 +75,11 @@ fn main() {
                 let _ = tx.send(power::Cmd::Refresh);
                 wait(2500);
             }
+            "hub" => {
+                let reply = battery_hub::state(false);
+                println!("{:?}", reply.as_deref().map(|s| format!("{} bytes: {s}", s.len())));
+                println!("in {:?}", t.elapsed());
+            }
             "stats" => {
                 let mut s = stats::Sampler::default();
                 s.sample();

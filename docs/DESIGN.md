@@ -215,6 +215,16 @@ Windows gives other programs the words of a notification but not its picture. Th
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. If that ever stops working, the icon of the app
 is shown instead.
 
+## Device battery (Battery Hub)
+
+The battery levels of wireless mice, keyboards, headsets and controllers come from Battery Hub, which reads them from their receivers, cables and Bluetooth. Smooth does not open those devices itself.
+
+Battery Hub serves `\\.\pipe\BatteryHub.State` for the current user only: one UTF-8 JSON line in (`{"cmd":"state"}`, optionally with `"refresh":true` to wake its poll threads), one JSON line out with `version`, `generatedAt` and `devices` (`id`, `name`, `level`, `charging`, `online`, `kind`, `source`, `connection`, `approx`, `updatedAt`, `lowBattery`). The reply is Battery Hub's in-memory snapshot, so it returns at once; the numbers change only when Battery Hub polls its devices again. The contract is written down in Battery Hub's README as well.
+
+`platform/battery_hub.rs` asks over the pipe with overlapped I/O and a 500 ms limit per read and write, so a missing or stuck Battery Hub cannot hold a thread for long. When it is not running the pipe cannot be opened: the island stays dim, the panel says it is not running and offers to open Battery Hub (its path comes from the settings or the `ExePath` value Battery Hub saves in `HKCU\SOFTWARE\BatteryHub`), and old levels are dropped rather than shown as current.
+
+The island polls only while it is on a bar, or its panel or settings page is open: every 5 seconds on a bar, every 2 seconds with the panel open, and opening the panel sends `refresh:true`. `core/battery.rs` parses the reply and picks what to show: the bar shows the online device with the lowest level (or all of them, by settings), coloured by that device's own low-battery threshold, and the panel lists every device the settings do not hide, the most urgent first.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its

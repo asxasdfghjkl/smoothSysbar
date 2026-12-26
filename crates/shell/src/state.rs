@@ -85,12 +85,14 @@ pub enum Page {
     Ai,
     Weather,
     Github,
+    Battery,
 }
 impl Page {
     /// Categories of the settings sidebar. Island settings are opened from their island instead.
     pub const ALL: [Page; 7] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Keys, Page::Privacy, Page::About];
     /// Every page, also the ones reached from islands; used for rendering views.
-    pub const EVERY: [Page; 12] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Keys, Page::Ai, Page::Weather, Page::Github, Page::Privacy, Page::About];
+    pub const EVERY: [Page; 13] =
+        [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Keys, Page::Ai, Page::Weather, Page::Github, Page::Battery, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -120,6 +122,8 @@ pub enum Field {
     Clips,
     /// Name for saving the current bar and home panel as a profile.
     Profile,
+    /// Path to Battery Hub's executable.
+    BatteryExe,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -414,6 +418,8 @@ pub struct State {
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
+    /// Battery Hub's devices, once it has answered; `None` when it is not running.
+    pub hub: Option<smooth_core::battery::Snapshot>,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
@@ -497,6 +503,7 @@ impl State {
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),
+            hub: None,
             github: vec![],
             update: Update::default(),
             wallpaper: None,
