@@ -390,14 +390,63 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             f.icon(g::CPU, 15.0, c.dim);
             f.gap(7.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(8.0);
-            f.add(52.0, |ui, r| {
-                let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                while h.len() < 30 {
-                    h.insert(0, 0.0);
+            if st.cfg.cpu.chart {
+                f.gap(8.0);
+                f.add(52.0, |ui, r| {
+                    let mut h: Vec<f32> = st.cpu.iter().copied().collect();
+                    while h.len() < 30 {
+                        h.insert(0, 0.0);
+                    }
+                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
+                });
+            }
+            if st.cfg.cpu.temp {
+                if let Some(t) = st.stats.temp {
+                    let col = if t >= 85.0 {
+                        c.bad
+                    } else if t >= 70.0 {
+                        c.warn
+                    } else {
+                        c.text
+                    };
+                    f.gap(10.0);
+                    f.sized(&format!("{t:.0}°C"), "88°C", 13.0, 600, col);
+                    if st.cfg.cpu.temp_chart {
+                        f.gap(6.0);
+                        f.add(40.0, |ui, r| {
+                            let mut h: Vec<f32> = st.cpu_temp.iter().map(|x| (x / 100.0).clamp(0.0, 1.0)).collect();
+                            if h.is_empty() {
+                                h.push((t / 100.0).clamp(0.0, 1.0));
+                            }
+                            while h.len() < 30 {
+                                h.insert(0, h[0]);
+                            }
+                            let col = if t >= 70.0 { col } else { c.accent };
+                            ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, col, true);
+                        });
+                    }
                 }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
-            });
+            }
+            if st.cfg.cpu.power {
+                if let Some(w) = st.stats.power {
+                    f.gap(10.0);
+                    f.sized(&format!("{w:.0} W"), "188 W", 13.0, 600, c.text);
+                    if st.cfg.cpu.power_chart {
+                        f.gap(6.0);
+                        f.add(40.0, |ui, r| {
+                            let peak = st.cpu_power.iter().copied().fold(100.0f32, f32::max) * 1.1;
+                            let mut h: Vec<f32> = st.cpu_power.iter().map(|x| (x / peak).clamp(0.0, 1.0)).collect();
+                            if h.is_empty() {
+                                h.push((w / peak).clamp(0.0, 1.0));
+                            }
+                            while h.len() < 30 {
+                                h.insert(0, h[0]);
+                            }
+                            ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, c.accent, true);
+                        });
+                    }
+                }
+            }
         }
         Island::Gpu => {
             f.icon(g::GPU, 15.0, c.dim);
