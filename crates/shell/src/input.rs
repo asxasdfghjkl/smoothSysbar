@@ -271,7 +271,7 @@ impl App {
             _ => None,
         };
         if self.soft {
-            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::grows_from(&p.what) == Some(i))));
+            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::anchored_to(&p.what) == Some(i))));
             match (&windows, self.panel()) {
                 (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
                 // From one app to the next without waiting.

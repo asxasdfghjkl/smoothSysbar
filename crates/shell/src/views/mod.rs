@@ -7,6 +7,7 @@ pub mod quick;
 pub mod settings;
 pub mod start;
 pub mod switcher;
+pub mod time;
 pub mod update;
 pub mod welcome;
 pub mod widgets;
@@ -51,6 +52,7 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
+        What::Time => tr("Time").into(),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
@@ -86,7 +88,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Island(I::Battery) | What::Widget(I::Battery) => HUB | ICONS | CLOCK,
         What::Widget(_) => VIEW,
-        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Home => MEDIA | NOTES | ICONS | LISTS | EDIT | VIEW | UPDATE,
+        What::Time => CLOCK | TIMER | AGENDA | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -114,6 +117,7 @@ pub fn key(st: &State, w: &What) -> String {
         },
         What::Island(i) => format!("{i:?}"),
         What::Home => format!("home{:?}{}", st.tab, st.month),
+        What::Time => format!("time{}", st.month),
         What::Clips => format!("clips{:?}", st.sort),
         What::Start => format!("start{}", st.draft(Field::Search).is_empty()),
         What::Update => format!("update{:?}", std::mem::discriminant(&st.update.stage)),
@@ -126,6 +130,7 @@ pub fn size(st: &State, bar: &Bar, home: &Home, sh: &Shared, ctx: Ctx, w: &What)
     match w {
         What::Island(i) => bar::size(st, bar, sh, ctx, *i),
         What::Home => home::size(st, home, ctx),
+        What::Time => time::size(st, home, ctx),
         What::Start => start::size(st, bar, ctx),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
@@ -167,6 +172,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
+        What::Time => time::draw(ui),
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),

@@ -4,6 +4,7 @@ That did not work = 沒有成功
 Connected. The limits appear after its next answer. = 已連線。額度會在其下次回應後顯示。
 Focus is over = 專注結束
 Time is up = 時間到
+Time = 時間
 Copy = 複製
 Home = 首頁
 Weather = 天氣

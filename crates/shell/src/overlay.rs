@@ -44,11 +44,19 @@ pub struct Cargo {
     pub to: Option<Landing>,
 }
 
-/// Which island a panel grows out of, if it does.
+/// Which island a panel grows out of and takes the place of, if it does.
 pub fn grows_from(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
+        _ => None,
+    }
+}
+/// The island a panel opens above, whether it takes its place or floats over it.
+pub fn anchored_to(w: &What) -> Option<Island> {
+    match w {
+        What::Home | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Time | What::Weather | What::Quick(_) => Some(Island::Status),
         _ => None,
     }
 }
@@ -839,7 +847,10 @@ mod tests {
     fn start_does_not_take_over_an_island() {
         // It floats over the Start button, instead of replacing the pill or the apps island.
         assert_eq!(grows_from(&What::Start), None);
-        assert_eq!(grows_from(&What::Home), Some(Island::Pill));
+        assert_eq!(grows_from(&What::Home), None);
+        assert_eq!(grows_from(&What::Time), None);
+        assert_eq!(anchored_to(&What::Home), Some(Island::Pill));
+        assert_eq!(anchored_to(&What::Time), Some(Island::Status));
         assert_eq!(grows_from(&What::Quick(Quick::Main)), Some(Island::Status));
     }
 }

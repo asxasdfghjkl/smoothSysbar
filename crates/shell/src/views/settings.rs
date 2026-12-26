@@ -25,6 +25,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
         Page::Home => (g::HOME, tr("Home")),
+        Page::Time => (g::TIMER, tr("Time")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Weather => (g::SUN, tr("Weather")),
@@ -370,15 +371,11 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Home => {
             let home = display.map_or(&cfg.home, |d| cfg.home_for(&d.key));
-            l.section(tr("What the pill opens"));
+            l.section(tr("Home panel"));
             l.switch(tr("Music"), "", home.media, home_act(&screen, |h| h.media ^= true));
-            l.switch(tr("Timer and focus"), "", home.timer, home_act(&screen, |h| h.timer ^= true));
             l.switch(tr("Stash"), tr("Remembers what you copied"), home.stash, home_act(&screen, |h| h.stash ^= true));
             l.switch(tr("To do"), "", home.todo, home_act(&screen, |h| h.todo ^= true));
             l.switch(tr("Notifications"), "", home.notifications, home_act(&screen, |h| h.notifications ^= true));
-            l.switch(tr("Calendar"), "", home.calendar, home_act(&screen, |h| h.calendar ^= true));
-            l.section(tr("Focus"));
-            l.pick(tr("Length"), "", picks_home!(screen, home.focus_minutes, focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
             l.section(tr("Notifications"));
             l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
             l.toggle(tr("Show in the pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
@@ -400,6 +397,15 @@ fn rows(l: &mut List, p: Page) {
                 l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
             }
             l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+        }
+        Page::Time => {
+            let home = display.map_or(&cfg.home, |d| cfg.home_for(&d.key));
+            l.section(tr("Timer"));
+            l.switch(tr("Timer and focus"), "", home.timer, home_act(&screen, |h| h.timer ^= true));
+            l.section(tr("Focus"));
+            l.pick(tr("Length"), "", picks_home!(screen, home.focus_minutes, focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
+            l.section(tr("Calendar"));
+            l.switch(tr("Calendar"), "", home.calendar, home_act(&screen, |h| h.calendar ^= true));
             l.section(tr("Calendars"));
             for (i, u) in cfg.feeds.calendars.iter().enumerate() {
                 l.button(

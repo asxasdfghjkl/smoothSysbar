@@ -25,6 +25,8 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    /// Time, timer and calendar, above the clock and status island.
+    Time,
     Start,
     Code,
     /// What was copied, to choose from.
@@ -84,6 +86,7 @@ pub enum Page {
     About,
     /// Settings behind the gear of an island's own panel.
     Home,
+    Time,
     Search,
     Ai,
     Weather,
@@ -95,8 +98,23 @@ impl Page {
     /// Categories of the settings sidebar. Island settings are opened from their island instead.
     pub const ALL: [Page; 7] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Keys, Page::Privacy, Page::About];
     /// Every page, also the ones reached from islands; used for rendering views.
-    pub const EVERY: [Page; 14] =
-        [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Keys, Page::Ai, Page::Weather, Page::Github, Page::Battery, Page::Tray, Page::Privacy, Page::About];
+    pub const EVERY: [Page; 15] = [
+        Page::General,
+        Page::Profiles,
+        Page::Look,
+        Page::Bar,
+        Page::Home,
+        Page::Time,
+        Page::Search,
+        Page::Keys,
+        Page::Ai,
+        Page::Weather,
+        Page::Github,
+        Page::Battery,
+        Page::Tray,
+        Page::Privacy,
+        Page::About,
+    ];
 }
 
 /// The settings page of an island, when it has one of its own.

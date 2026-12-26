@@ -268,7 +268,7 @@ sections, while global services keep following the active settings. Screen assig
 
 Settings edits the screen its panel was opened on (`Ctx::monitor`, matched against `Display.id`), and the header shows that screen and the name of the profile it uses. The Bar and Home panel pages read the screen's effective `bar`/`home`, and changes go through `bar_for_mut`/`home_for_mut`: they edit the assigned profile when there is one, otherwise the current global settings, and are applied and saved at once. Bar actions from a screen (pins, hidden apps, icons, tray pins) follow the same routing. "Apply" assigns a profile to the current screen; "Overwrite" and "Save profile" take what the current screen uses.
 
-The settings sidebar keeps only global categories (General, Profiles, Appearance, Bar, Shortcuts, Privacy, About). Settings that belong to one island are reached from the gear on that island's panel, and on its row under Settings → Bar → Islands: Home (what the home page opens, notifications, calendars), Clock and status (weather), Apps (Start and search), AI limits and GitHub. The pill island is named Home.
+The settings sidebar keeps only global categories (General, Profiles, Appearance, Bar, Shortcuts, Privacy, About). Settings that belong to one island are reached from the gear on that island's panel, and on its row under Settings → Bar → Islands: Home (music, stash, to do and notifications of the home panel), Time (timer, focus and calendars of the time panel), Clock and status (weather), Apps (Start and search), AI limits and GitHub. The pill island is named Home. Clicking the date and time on the Clock and status island opens the Time panel above it: the clock and date, the timer and the calendar; the home panel opened by the pill floats above the pill, like the other panels, keeping the islands in place, and keeps music and the stash, to do and notification tabs.
 
 ## Tray icons
 
@@ -298,7 +298,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `time`, `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

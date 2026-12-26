@@ -1447,7 +1447,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
+            What::Time | What::Weather | What::Quick(_) => Island::Status,
             What::Windows(_) | What::Start => Island::Apps,
             _ => Island::Pill,
         };
@@ -1505,7 +1505,7 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
-            What::Home => {
+            What::Home | What::Time => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
             }

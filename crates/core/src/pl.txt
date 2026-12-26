@@ -4,6 +4,7 @@ That did not work = Nie udało się
 Connected. The limits appear after its next answer. = Połączono. Limity pojawią się po jego następnej odpowiedzi.
 Focus is over = Koniec skupienia
 Time is up = Czas minął
+Time = Czas
 Copy = Kopiuj
 Home = Panel główny
 Weather = Pogoda
