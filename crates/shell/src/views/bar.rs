@@ -406,6 +406,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     f.sized(&percent(shown), "88%", 13.0, 600, col);
                 }
                 if any {
+                    f.gap(14.0);
                     return;
                 }
             }
