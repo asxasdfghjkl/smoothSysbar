@@ -263,6 +263,8 @@ The bar leaves while a window reaches it. The pill still comes out for notificat
 The pill still comes out for notifications, codes and the volume. = 膠囊仍會因通知、驗證碼和音量而顯示。
 Islands = 島嶼
 Drag islands along the bar to arrange them. = 沿著工具列拖曳島嶼即可排列。
+Drag islands in the list to arrange them. = 在清單中拖曳島嶼即可排列。
+These settings apply to every screen. = 這些設定套用於所有螢幕。
 Magnify icons = 放大圖示
 Show names while pointing = 指向時顯示名稱
 Hidden from the bar = 已從工具列隱藏

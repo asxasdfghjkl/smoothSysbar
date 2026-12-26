@@ -43,6 +43,8 @@ pub enum Grab {
     Tray(String, isize),
     /// A pinned item being moved between Start's pinned groups.
     StartPin(String, Slot, isize),
+    /// An island being moved up or down in Settings → Bar → Islands.
+    IslandRow(String, Slot),
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -140,6 +142,13 @@ impl App {
                         self.grab = Grab::Tray(key, h);
                         self.drag_tray(n, x);
                     }
+                    (slot, Some(key)) if far > APP_DRAG && matches!(self.panel(), Some(What::Settings(Page::Bar))) && crate::views::settings::parse_island_drag_key(&key).is_some() => {
+                        let (slot, place) = (*slot, *place);
+                        self.hide_tip();
+                        self.feel(n, slot, place, None);
+                        self.grab = Grab::IslandRow(key.clone(), slot);
+                        self.drag_setting_island(n, slot, y, &key);
+                    }
                     (slot, Some(key)) if far > APP_DRAG && self.panel() == Some(&What::Start) => {
                         let (slot, place) = (*slot, *place);
                         self.hide_tip();
@@ -208,6 +217,10 @@ impl App {
             Grab::StartPin(_, slot, _) => {
                 let slot = *slot;
                 self.drag_start_pin(n, slot, x, y);
+            }
+            Grab::IslandRow(key, slot) => {
+                let (key, slot) = (key.clone(), *slot);
+                self.drag_setting_island(n, slot, y, &key);
             }
             Grab::Island(i) => {
                 let i = *i;
@@ -517,6 +530,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::IslandRow(..) => {}
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -562,6 +576,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::IslandRow(..) => {}
             Grab::Window => {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
@@ -660,6 +675,37 @@ impl App {
         let current = self.screens[n].bar_for(&self.st).pins.as_deref().unwrap_or(&self.st.taskbar_pins).to_vec();
         if pins != current {
             self.set(|c| c.bar_for_mut(&key).pins = Some(pins));
+        }
+    }
+    fn drag_setting_island(&mut self, n: usize, slot: Slot, y: f32, key: &str) {
+        let entries: Vec<(String, f32)> = {
+            let Some(s) = self.screens[n].surface(slot) else { return };
+            s.page
+                .order()
+                .into_iter()
+                .filter_map(|p| {
+                    let k = s.page.spot(p)?.drag.clone()?;
+                    crate::views::settings::parse_island_drag_key(&k)?;
+                    let r = s.page.place(p)?.offset(s.rect.x, s.rect.y);
+                    Some((k, r.cy()))
+                })
+                .collect()
+        };
+        let centres: Vec<f32> = entries.iter().map(|e| e.1).collect();
+        let Some(from) = entries.iter().position(|e| e.0 == key) else { return };
+        let to = drop_index(&centres, from, y);
+        if to == from {
+            return;
+        }
+        let Some(dragged) = crate::views::settings::parse_island_drag_key(key) else { return };
+        let Some(target) = crate::views::settings::parse_island_drag_key(&entries[to].0) else { return };
+        let screen = self.screens[n].key.clone();
+        let current = self.screens[n].bar_for(&self.st).order.clone();
+        let mut order = current.clone();
+        let (Some(a), Some(b)) = (order.iter().position(|i| *i == dragged), order.iter().position(|i| *i == target)) else { return };
+        move_item(&mut order, a, b);
+        if order != current {
+            self.set(|c| c.bar_for_mut(&screen).order = order);
         }
     }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
@@ -1279,15 +1325,23 @@ impl App {
                 a.open(w, Some(a.here()), None)
             }
         };
+        let toggle_start = |a: &mut App| {
+            if a.panel() == Some(&What::Start) && !a.soft {
+                a.close(true)
+            } else {
+                let m = a.start_monitor();
+                a.open(What::Start, Some(m), None)
+            }
+        };
         match k {
             Key::Win => {
                 if self.shown.panel.is_some() && !self.soft && self.panel() != Some(&What::Start) {
                     self.close(true)
                 } else {
-                    toggle(self, What::Start)
+                    toggle_start(self)
                 }
             }
-            Key::Search => toggle(self, What::Start),
+            Key::Search => toggle_start(self),
             Key::Clips => toggle(self, What::Clips),
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
             Key::Tray => {

@@ -46,7 +46,6 @@ fn mic_height(st: &State) -> f32 {
 fn sound_height(st: &State) -> f32 {
     let s = &st.sound;
     let mut h = 28.0 + s.devices.len() as f32 * 44.0 + 12.0;
-    h += 28.0 + if s.inputs.is_empty() { 40.0 } else { s.inputs.len() as f32 * 44.0 } + 6.0 + 38.0 + 12.0;
     if !s.spatials.is_empty() {
         h += 28.0 + (1 + s.spatials.len()) as f32 * 40.0 + 12.0;
     }
@@ -418,19 +417,6 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 choice(ui, r, &d.name, d.id == st.sound.device, Act::Output(d.id.clone()));
             }
             a.cut_top(12.0);
-            ui.text(tr("Microphone"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-            if st.sound.inputs.is_empty() {
-                ui.text(tr("No microphone"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.faint);
-            } else {
-                for d in &st.sound.inputs {
-                    let r = a.cut_top(44.0).inset(0.0, 2.0);
-                    choice(ui, r, &d.name, d.id == st.sound.input, Act::Input(d.id.clone()));
-                }
-            }
-            a.cut_top(6.0);
-            let mic = if st.sound.mic_muted { 0.0 } else { st.sound.mic_volume };
-            ui.slider(a.cut_top(38.0), mic, Some(g::MIC), tr("Microphone"), Slide::MicVolume);
-            a.cut_top(12.0);
             if !st.sound.spatials.is_empty() {
                 ui.text(tr("Sound effects"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
                 let r = a.cut_top(40.0).inset(0.0, 2.0);
@@ -511,12 +497,13 @@ mod tests {
     }
 
     #[test]
-    fn sound_panel_grows_with_microphones_and_effects() {
+    fn sound_panel_grows_with_effects() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let mut st = State::new(Default::default(), look);
         let bare = sound_height(&st);
         st.sound.inputs = vec![smooth_platform::audio::Device { id: "m".into(), name: "Mic".into(), headphones: false }];
+        assert_eq!(sound_height(&st), bare);
         st.sound.spatials = vec![smooth_platform::audio::Spatial { id: "0C943DB546B831489F76D102B9B725A0".into(), name: "Windows Sonic".into() }];
         assert!(sound_height(&st) > bare);
         assert!(size(&st, ctx, Quick::Sound).1 <= 620.0);

@@ -28,7 +28,6 @@ fn page(p: Page) -> (char, &'static str) {
         Page::About => (g::INFO, tr("About")),
         Page::Home => (g::HOME, tr("Home")),
         Page::Time => (g::TIMER, tr("Time")),
-        Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Weather => (g::SUN, tr("Weather")),
         Page::Github => (g::CODE, "GitHub"),
@@ -166,7 +165,7 @@ impl List<'_, '_, '_> {
         self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
     }
     /// An island's switch, with a gear for its own settings when it has some.
-    fn island(&mut self, title: &str, on: bool, toggle: Act, page: Option<Page>) {
+    fn island(&mut self, title: &str, on: bool, toggle: Act, page: Option<Page>, drag: Option<String>) {
         let ctl = if page.is_some() { 86.0 } else { 44.0 };
         let Some(q) = self.row(title, "", ctl) else { return };
         let ui = &mut *self.ui;
@@ -174,9 +173,12 @@ impl List<'_, '_, '_> {
             ui.toggle(rect(q.right() - 44.0, q.y, 44.0, q.h), 0.0, 12.0, on, title, toggle.clone());
             let r = rect(q.right() - 80.0, q.cy() - 17.0, 34.0, 34.0);
             ui.icon_button(r, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(p))).tip = Some(title.into());
-            ui.spot(rect(q.x, q.y, q.w - 90.0, q.h), title, 12.0, toggle).role = Role::Toggle(on);
+            let s = ui.spot(rect(q.x, q.y, q.w - 90.0, q.h), title, 12.0, toggle);
+            s.role = Role::Toggle(on);
+            s.drag = drag;
         } else {
-            ui.toggle(rect(q.right() - 44.0, q.y, 44.0, q.h), 0.0, 12.0, on, title, toggle);
+            let s = ui.toggle(rect(q.right() - 44.0, q.y, 44.0, q.h), 0.0, 12.0, on, title, toggle);
+            s.drag = drag;
         }
     }
     fn buttons(&mut self, title: &str, sub: &str, items: &[(&str, Act)]) {
@@ -248,6 +250,33 @@ fn home_act(screen: &str, f: impl Fn(&mut Home) + 'static) -> Act {
 
 fn screen_badge(number: usize, name: &str) -> String {
     tr("Screen {} · Profile: {}").replacen("{}", &number.to_string(), 1).replacen("{}", name, 1)
+}
+
+/// Islands as the list shows them: the ones on the bar in their actual order, then the off ones.
+fn island_order(order: &[Island]) -> Vec<Island> {
+    let mut out = Vec::with_capacity(Island::ALL.len());
+    for i in order {
+        if Island::ALL.contains(i) && !out.contains(i) {
+            out.push(*i);
+        }
+    }
+    for i in Island::ALL.iter().copied() {
+        if !out.contains(&i) {
+            out.push(i);
+        }
+    }
+    out
+}
+
+pub const ISLAND_DRAG: &str = "island:";
+
+pub fn island_drag_key(i: Island) -> String {
+    format!("{ISLAND_DRAG}{i:?}")
+}
+
+pub fn parse_island_drag_key(key: &str) -> Option<Island> {
+    let name = key.strip_prefix(ISLAND_DRAG)?;
+    Island::ALL.iter().copied().find(|i| format!("{i:?}") == name)
 }
 
 pub fn island_name(i: Island) -> &'static str {
@@ -358,12 +387,13 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
             l.section(tr("Islands"));
-            l.note(tr("Drag islands along the bar to arrange them."));
-            for i in Island::ALL.iter().copied() {
+            l.note(tr("Drag islands in the list to arrange them."));
+            let islands = island_order(&bar.order);
+            for i in islands {
                 let on = bar.order.contains(&i);
                 let page = island_settings_page(i);
                 let act = bar_act(&screen, move |b| if on { b.order.retain(|x| *x != i) } else { b.order.push(i) });
-                l.island(island_name(i), on, act, page);
+                l.island(island_name(i), on, act, page, on.then(|| island_drag_key(i)));
             }
             if bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks_bar!(screen, bar.disk, disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
@@ -395,6 +425,20 @@ fn rows(l: &mut List, p: Page) {
                 let s = screen.clone();
                 l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar_for_mut(&s).hidden_apps.retain(|x| *x != k))));
             }
+            l.section(tr("Start"));
+            l.note(tr("These settings apply to every screen."));
+            l.pick(tr("Alignment"), "", picks!(cfg.search.start_align, search.start_align; tr("Centered") => StartAlign::Center, tr("Left aligned to Start") => StartAlign::Left));
+            l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
+            l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
+            l.section(tr("Search"));
+            l.pick(
+                tr("Search the web with"),
+                "",
+                picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
+            );
+            l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
+            l.section(tr("Good to know"));
+            l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }
         Page::Home => {
             let home = display.map_or(&cfg.home, |d| cfg.home_for(&d.key));
@@ -447,21 +491,6 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.field(tr("Add a calendar"), tr("Private .ics address, or a public Google Calendar link or ID"), Field::Calendar, "https://… or Google Calendar ID");
-        }
-        Page::Search => {
-            l.section(tr("Start"));
-            l.pick(tr("Alignment"), "", picks!(cfg.search.start_align, search.start_align; tr("Centered") => StartAlign::Center, tr("Left aligned to Start") => StartAlign::Left));
-            l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
-            l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
-            l.section(tr("Search"));
-            l.pick(
-                tr("Search the web with"),
-                "",
-                picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
-            );
-            l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
-            l.section(tr("Good to know"));
-            l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));
@@ -760,4 +789,26 @@ fn accent(l: &mut List) {
 fn short_url(u: &str) -> String {
     let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
     format!("{host}/…")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn island_list_follows_the_bar_order_then_the_ones_off_it() {
+        let order = [Island::Tray, Island::Apps, Island::Pill];
+        let shown = island_order(&order);
+        assert_eq!(&shown[..3], &order);
+        assert_eq!(shown.len(), Island::ALL.len());
+        assert_eq!(shown[3..].iter().filter(|i| order.contains(i)).count(), 0);
+    }
+
+    #[test]
+    fn island_drag_keys_round_trip() {
+        for i in Island::ALL.iter().copied() {
+            assert_eq!(parse_island_drag_key(&island_drag_key(i)), Some(i));
+        }
+        assert_eq!(parse_island_drag_key("other"), None);
+    }
 }

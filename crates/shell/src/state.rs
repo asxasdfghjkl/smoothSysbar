@@ -90,7 +90,6 @@ pub enum Page {
     /// Settings behind the gear of an island's own panel.
     Home,
     Time,
-    Search,
     Ai,
     Weather,
     Github,
@@ -102,14 +101,13 @@ impl Page {
     /// Categories of the settings sidebar. Island settings are opened from their island instead.
     pub const ALL: [Page; 7] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Keys, Page::Privacy, Page::About];
     /// Every page, also the ones reached from islands; used for rendering views.
-    pub const EVERY: [Page; 16] = [
+    pub const EVERY: [Page; 15] = [
         Page::General,
         Page::Profiles,
         Page::Look,
         Page::Bar,
         Page::Home,
         Page::Time,
-        Page::Search,
         Page::Keys,
         Page::Ai,
         Page::Weather,
@@ -583,7 +581,7 @@ impl State {
             timer: None,
             tab: Tab::Overview,
             day: Date::of(now),
-            month: false,
+            month: true,
             drafts: Default::default(),
             field: None,
             results: vec![],

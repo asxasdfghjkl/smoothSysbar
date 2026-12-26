@@ -1526,6 +1526,11 @@ impl App {
     pub fn panel(&self) -> Option<&What> {
         self.shown.panel.as_ref().map(|p| &p.what)
     }
+    /// The screen to open a keyboard-called panel on: the active window's, else the pointer's.
+    pub fn start_monitor(&self) -> isize {
+        let active = self.st.wins.iter().find(|w| w.hwnd == self.st.active).map(|w| w.monitor);
+        active.filter(|m| self.screens.iter().any(|s| s.m.id == *m)).unwrap_or_else(|| self.here())
+    }
     /// The screen to open something on when nobody said which.
     pub fn here(&self) -> isize {
         let (x, y) = util::cursor();

@@ -162,21 +162,24 @@ fn searching(st: &State) -> bool {
 }
 
 pub fn size(st: &State, bar: &Bar, ctx: Ctx) -> (f32, f32) {
+    // Stay above the bar and inside a narrow, upright screen.
+    let max_w = 640.0f32.min((ctx.w - 24.0).max(1.0));
+    let max_h = (ctx.h - 72.0).max(1.0);
     if searching(st) {
         let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
         // Enough for any of them, so that it stays as it is while going through the list.
         let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD);
+        return (800.0f32.min(ctx.w - 24.0), (PAD + 48.0 + 12.0 + list + 12.0 + 20.0 + PAD).min(max_h));
     }
     let pins = pinned_height(st, bar).min(30.0 + 3.0 * TILE);
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
     let list = pins + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    let height = (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0);
+    let height = (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(max_h);
     // While dragging on Start itself, the panel keeps the size it had so its body is not rebuilt.
     let height = if st.dragging.is_some() && st.drag_menu.is_none() { st.drag_height.unwrap_or(height) } else { height };
-    (640.0, height)
+    (max_w, height)
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -184,7 +187,7 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut top = a.cut_top(48.0);
     let gear = top.cut_right(40.0);
-    ui.icon_button(gear.center(36.0, 36.0), g::SETTINGS, tr("Start and search"), Act::Open(What::Settings(Page::Search))).tip = Some(tr("Start and search").into());
+    ui.icon_button(gear.center(36.0, 36.0), g::SETTINGS, tr("Start and search"), Act::Open(What::Settings(Page::Apps))).tip = Some(tr("Start and search").into());
     top.cut_right(8.0);
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
     a.cut_top(12.0);
@@ -636,5 +639,20 @@ mod tests {
         st.drag_height = Some(before.1);
         st.cfg.bar.start_pins = Some(ids[1..].to_vec());
         assert_eq!(size(&st, &st.cfg.bar.clone(), ctx), before);
+    }
+
+    #[test]
+    fn start_fits_above_the_bar_on_an_upright_screen() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        let ctx = Ctx { apps: 10, monitor: 2, w: 900.0, h: 520.0 };
+        let (w, h) = size(&st, &st.cfg.bar, ctx);
+        assert!(w <= ctx.w - 24.0);
+        assert!(h <= ctx.h - 72.0);
+        st.cfg.search.recent = true;
+        st.recent = (0..6).map(|i| (format!(r"C:\a{i}.txt"), format!("a{i}"))).collect();
+        let (w, h) = size(&st, &st.cfg.bar, ctx);
+        assert!(w <= ctx.w - 24.0);
+        assert!(h <= ctx.h - 72.0);
     }
 }

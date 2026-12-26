@@ -300,9 +300,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.spot(r, label, q, act)
     }
     /// The whole row is interactive. Padding positions only the switch itself.
-    pub fn toggle(&mut self, r: Rect, pad: f32, radius: f32, on: bool, label: &str, act: Act) {
+    pub fn toggle(&mut self, r: Rect, pad: f32, radius: f32, on: bool, label: &str, act: Act) -> &mut Spot {
         self.draw_toggle(r, pad, on);
-        self.spot(r, label, radius, act).role = Role::Toggle(on);
+        let s = self.spot(r, label, radius, act);
+        s.role = Role::Toggle(on);
+        s
     }
     fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
         let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
