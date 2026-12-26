@@ -295,7 +295,7 @@ impl App {
     // A screenshot on offer.
 
     fn offer(&mut self, id: u64, p: Pixels) {
-        if !self.st.cfg.alerts.shots || self.game {
+        if !self.st.alerts_at(self.st.main).shots || self.game {
             return;
         }
         let Some(path) = self.st.stash.get(id).and_then(|i| i.face()).map(str::to_string) else { return };
@@ -314,7 +314,7 @@ impl App {
             self.close(false);
         }
         let away = !self.motion.flight().is_zero();
-        let until = now + Duration::from_secs(self.st.cfg.alerts.seconds as u64) + self.motion.flight();
+        let until = now + Duration::from_secs(self.st.alerts_at(self.st.main).seconds as u64) + self.motion.flight();
         self.st.shot = Some(Shot { id, until, away });
         self.flight = away.then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
         self.dirty |= topic::PILL | topic::NOTES;

@@ -32,6 +32,9 @@ cargo test --workspace
 
 ## Making a release
 
+For local builds and LanShare, run `build.cmd`: it bumps the patch version, builds, updates `dist\smooth.exe` and
+copies the versioned `Smooth-vX.Y.Z.exe` to `D:\LanShare`, replacing older ones. See [docs/RELEASING.md](docs/RELEASING.md).
+
 1. Write a section `## x.y.z` at the top of [CHANGELOG.md](CHANGELOG.md). It is the text of the release and what people read before they update.
    Use headings, lists and plain sentences; the program shows nothing else.
 2. Set the same version in `Cargo.toml`, and run `cargo check` so that `Cargo.lock` follows.

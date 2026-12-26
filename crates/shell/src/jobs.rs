@@ -12,6 +12,7 @@ use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::util::{data_dir, hwnd, thread, to_local};
 use smooth_platform::Post;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -50,10 +51,13 @@ pub enum Msg {
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
-    Weather(Option<Weather>),
+    /// Town key and forecast.
+    Weather(String, Option<Weather>),
     Towns(Vec<Town>),
-    Events(Vec<Event>),
-    Github(Vec<(Date, u8, u32)>),
+    /// Profile name, or `None` for the current settings.
+    Events(Option<String>, Vec<Event>),
+    /// GitHub user name and contributions.
+    Github(String, Vec<(Date, u8, u32)>),
     /// Battery Hub's devices; `None` when it is not running or did not answer.
     BatteryHub(Option<smooth_core::battery::Snapshot>),
     Limits(Vec<Plan>, Found),
@@ -299,13 +303,13 @@ pub fn files(link: &Link, query: String) {
     });
 }
 
-pub fn weather(link: &Link, t: &Town) {
+pub fn weather(link: &Link, key: String, t: &Town) {
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7",
         t.lat, t.lon
     );
     let link = link.clone();
-    thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
+    thread("weather", move || link.send(Msg::Weather(key, os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
 pub fn towns(link: &Link, name: &str) {
     let lang = if smooth_core::i18n::chinese() {
@@ -320,7 +324,7 @@ pub fn towns(link: &Link, name: &str) {
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
 }
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
-pub fn calendars(link: &Link, urls: Vec<String>) {
+pub fn calendars(link: &Link, key: Option<String>, urls: Vec<String>) {
     let link = link.clone();
     thread("calendars", move || {
         let today = Date::of(os::util::local_now());
@@ -339,7 +343,7 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
             all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
         }
         all.sort_by_key(|e| e.start);
-        link.send(Msg::Events(all));
+        link.send(Msg::Events(key, all));
     });
 }
 fn hash(s: &str) -> u64 {
@@ -351,9 +355,10 @@ pub fn github(link: &Link, user: &str) {
     }
     let url = format!("https://github.com/users/{user}/contributions");
     let link = link.clone();
+    let user = user.to_string();
     thread("github", move || {
         if let Ok(t) = os::web::get(&url) {
-            link.send(Msg::Github(feeds::contributions(&t)));
+            link.send(Msg::Github(user, feeds::contributions(&t)));
         }
     });
 }
@@ -372,8 +377,8 @@ pub struct Found {
     pub t3: Option<usize>,
     /// Whether OpenCode Go is signed in on this PC, and how many accounts its last answer had.
     pub opencode: Option<usize>,
-    /// Accounts in each source of one's own.
-    pub own: Vec<usize>,
+    /// Accounts in each source of one's own, by source path or address.
+    pub own: BTreeMap<String, usize>,
 }
 
 /// The OpenCode Go allowance, for the account OpenCode is signed in to.
@@ -421,7 +426,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { t3: files.map(|_| t3.len()), opencode: None, own: vec![] };
+        let mut found = Found { t3: files.map(|_| t3.len()), opencode: None, own: BTreeMap::new() };
         if cfg.t3 {
             all.extend(t3);
         }
@@ -439,7 +444,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
                 true => usage::own(&fetched(s, None), s, os::util::now()),
                 false => std::fs::read_to_string(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
             };
-            found.own.push(own.len());
+            found.own.insert(s.clone(), own.len());
             all.extend(own);
         }
         all = usage::merge(all);

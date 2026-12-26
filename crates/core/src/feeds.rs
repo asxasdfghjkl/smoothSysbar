@@ -10,6 +10,12 @@ pub struct Town {
     pub lat: f64,
     pub lon: f64,
 }
+impl Town {
+    /// Cache key for the forecast of this place, independent of its display name.
+    pub fn key(&self) -> String {
+        format!("{:.4},{:.4}", self.lat, self.lon)
+    }
+}
 
 /// Open-Meteo's geocoding answer: every town of that name, so the user can pick.
 pub fn towns(json: &str) -> Vec<Town> {

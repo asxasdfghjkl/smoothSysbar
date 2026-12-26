@@ -855,15 +855,15 @@ impl App {
         if let (Some(named), Some(id)) = (menu, dragging) {
             let outside = matches!(&surface, Some((What::Menu(Menu::StartGroup(g)), r)) if *g == named && at.is_some_and(|(x, y)| x < 0.0 || y < 0.0 || x >= r.w || y >= r.h));
             if outside {
-                let key = self.screens[n].key.clone();
-                let mut bar = self.screens[n].bar_for(&self.st).clone();
-                let removed = bar.start_groups.get_mut(named).and_then(|g| g.items.iter().position(|it| *it == id).map(|i| g.items.remove(i)));
+                let bar = self.screens[n].bar_for(&self.st).clone();
+                let mut start = self.st.cfg.start.clone();
+                let removed = start.groups.get_mut(named).and_then(|g| g.items.iter().position(|it| *it == id).map(|i| g.items.remove(i)));
                 if let Some(id) = removed {
                     let mut slots = layout(&self.st, &bar);
                     slots.retain(|s| !matches!(s, StartSlot::Item(x) if *x == id));
                     slots.push(StartSlot::Item(id));
-                    save_layout(&mut bar, &slots);
-                    self.set(move |c| *c.bar_for_mut(&key) = bar);
+                    save_layout(&mut start, &slots);
+                    self.set(move |c| c.start = start);
                     self.close_menu();
                 }
             }
@@ -893,9 +893,8 @@ impl App {
                 let Some(r) = s.page.place(p) else { continue };
                 tiles.push((k.clone(), r));
             }
-            let skey = self.screens[n].key.clone();
-            let mut bar = self.screens[n].bar_for(&self.st).clone();
-            let Some(old) = bar.start_groups.get(named).map(|g| g.items.clone()) else { return };
+            let mut start = self.st.cfg.start.clone();
+            let Some(old) = start.groups.get(named).map(|g| g.items.clone()) else { return };
             let single = [smooth_core::config::StartGroup { name: String::new(), items: old.clone() }];
             let tiles: Vec<(usize, String, Rect)> = tiles.into_iter().map(|(k, r)| (0, k, r)).collect();
             let Some((_, at)) = crate::views::start::drop_spot(&single, &key, &tiles, &[], lx, ly) else { return };
@@ -905,8 +904,8 @@ impl App {
             if new_items == old {
                 return;
             }
-            bar.start_groups[named].items = new_items;
-            self.set(move |c| *c.bar_for_mut(&skey) = bar);
+            start.groups[named].items = new_items;
+            self.set(move |c| c.start = start);
             return;
         }
         // Main Start drag: move items or group cards within the mixed grid.
@@ -918,8 +917,8 @@ impl App {
             let Some(r) = s.page.place(p) else { continue };
             spot_rects.push((k.clone(), r));
         }
-        let skey = self.screens[n].key.clone();
         let bar0 = self.screens[n].bar_for(&self.st).clone();
+        let start0 = self.st.cfg.start.clone();
         let slots0 = layout(&self.st, &bar0);
         let mut main_entries: Vec<(StartSlot, Rect)> = vec![];
         for entry in &slots0 {
@@ -938,11 +937,11 @@ impl App {
             if parse_group_key(k).is_some() || default_ids.contains(k) {
                 continue;
             }
-            if let Some(named) = bar0.start_groups.iter().position(|g| g.items.iter().any(|it| it == k)) {
+            if let Some(named) = start0.groups.iter().position(|g| g.items.iter().any(|it| it == k)) {
                 preview_tiles.push((named, k.clone(), *r));
             }
         }
-        let mut bar = bar0.clone();
+        let mut start = start0.clone();
         let mut slots = slots0.clone();
         let mut changed = false;
         if let Some(drag_named) = parse_group_key(&key) {
@@ -966,18 +965,18 @@ impl App {
             if let Some((tg, tid, r)) = preview_tiles.iter().find(|(_, _, r)| r.contains(lx, ly)) {
                 if tid != &id {
                     let after = lx >= r.cx();
-                    let mut nb = bar.clone();
+                    let mut nb = start.clone();
                     let mut ns = slots.clone();
                     ns.retain(|s| !matches!(s, StartSlot::Item(x) if *x == id));
-                    for g in &mut nb.start_groups {
+                    for g in &mut nb.groups {
                         g.items.retain(|it| *it != id);
                     }
-                    if let Some(g) = nb.start_groups.get_mut(*tg) {
+                    if let Some(g) = nb.groups.get_mut(*tg) {
                         if let Some(pos) = g.items.iter().position(|it| it == tid) {
                             let at = (pos + after as usize).min(g.items.len());
                             g.items.insert(at, id.clone());
-                            if nb != bar || ns != slots {
-                                bar = nb;
+                            if nb != start || ns != slots {
+                                start = nb;
                                 slots = ns;
                                 changed = true;
                             }
@@ -985,16 +984,16 @@ impl App {
                     }
                 }
             } else if let Some((tg, _)) = zones.iter().find(|(_, r)| r.contains(lx, ly)) {
-                let mut nb = bar.clone();
+                let mut nb = start.clone();
                 let mut ns = slots.clone();
                 ns.retain(|s| !matches!(s, StartSlot::Item(x) if *x == id));
-                for g in &mut nb.start_groups {
+                for g in &mut nb.groups {
                     g.items.retain(|it| *it != id);
                 }
-                if let Some(g) = nb.start_groups.get_mut(*tg) {
+                if let Some(g) = nb.groups.get_mut(*tg) {
                     g.items.push(id.clone());
-                    if nb != bar || ns != slots {
-                        bar = nb;
+                    if nb != start || ns != slots {
+                        start = nb;
                         slots = ns;
                         changed = true;
                     }
@@ -1002,17 +1001,17 @@ impl App {
             } else if let Some((StartSlot::Item(tid), r)) = main_entries.iter().find(|(s, r)| matches!(s, StartSlot::Item(_)) && r.contains(lx, ly)) {
                 if tid != &id {
                     let after = lx >= r.cx();
-                    let mut nb = bar.clone();
+                    let mut nb = start.clone();
                     let mut ns = slots.clone();
                     ns.retain(|s| !matches!(s, StartSlot::Item(x) if *x == id));
-                    for g in &mut nb.start_groups {
+                    for g in &mut nb.groups {
                         g.items.retain(|it| *it != id);
                     }
                     if let Some(pos) = ns.iter().position(|s| matches!(s, StartSlot::Item(x) if x == tid)) {
                         let at = (pos + after as usize).min(ns.len());
                         ns.insert(at, StartSlot::Item(id.clone()));
-                        if nb != bar || ns != slots {
-                            bar = nb;
+                        if nb != start || ns != slots {
+                            start = nb;
                             slots = ns;
                             changed = true;
                         }
@@ -1021,8 +1020,8 @@ impl App {
             }
         }
         if changed {
-            save_layout(&mut bar, &slots);
-            self.set(move |c| *c.bar_for_mut(&skey) = bar);
+            save_layout(&mut start, &slots);
+            self.set(move |c| c.start = start);
         }
     }
 
@@ -1146,7 +1145,8 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
-                (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(Field::Search)), 0);
+                let monitor = self.panel_monitor();
+                (self.st.results, self.st.selected) = (crate::search::results(&self.st, monitor, self.st.draft(Field::Search)), 0);
                 self.later(Tick::Files, 120);
                 self.dirty |= topic::SEARCH;
             }

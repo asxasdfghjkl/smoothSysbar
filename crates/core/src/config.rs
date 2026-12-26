@@ -151,11 +151,21 @@ pub struct StartGroup {
     pub items: Vec<String>,
 }
 
+/// Pinned items and groups in the Start menu. Shared by every screen, unlike the bar.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartCfg {
+    pub pins: Option<Vec<String>>,
+    pub groups: Vec<StartGroup>,
+    pub layout: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub general: General,
     pub look: Look,
+    pub start: StartCfg,
     pub bar: Bar,
     pub home: Home,
     pub weather: WeatherCfg,
@@ -232,18 +242,14 @@ pub struct Bar {
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
-    pub start_pins: Option<Vec<String>>,
-    /// Named groups of pinned Start items.
-    pub start_groups: Vec<StartGroup>,
-    /// Order of default pinned items and `group:<index>` cards in Start's pinned grid.
-    /// Empty follows the older layout: default items first, then groups.
-    pub start_layout: Vec<String>,
     /// Keys of tray icons shown directly on the bar's System tray island.
     pub tray_pins: Vec<String>,
     /// Order of tray icon keys; missing keys follow in the taskbar's order.
     pub tray_order: Vec<String>,
     /// Show a button on the tray island that opens the unpinned icons.
     pub tray_all: bool,
+    /// Show the background tray icons in the quick settings panel.
+    pub quick_tray: bool,
 }
 
 impl Bar {
@@ -435,12 +441,68 @@ pub struct BatteryCfg {
     pub icons: BTreeMap<String, String>,
 }
 
-/// A named snapshot of the bar and the home panel.
+/// A named snapshot of every per-screen setting: the bar, panels and islands.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
     pub bar: Bar,
     pub home: Home,
+    pub weather: WeatherCfg,
+    pub search: SearchCfg,
+    pub cpu: CpuCfg,
+    pub gpu: GpuCfg,
+    pub memory: MemoryCfg,
+    pub alerts: Alerts,
+    pub feeds: Feeds,
+    pub ai: Ai,
+    pub battery: BatteryCfg,
+}
+
+impl Profile {
+    /// Everything one screen uses, or the current settings when it has no profile.
+    fn capture(c: &Config, monitor: Option<&str>) -> Profile {
+        match monitor {
+            Some(m) => Profile {
+                bar: c.bar_for(m).clone(),
+                home: c.home_for(m).clone(),
+                weather: c.weather_for(m).clone(),
+                search: c.search_for(m).clone(),
+                cpu: c.cpu_for(m).clone(),
+                gpu: c.gpu_for(m).clone(),
+                memory: c.memory_for(m).clone(),
+                alerts: c.alerts_for(m).clone(),
+                feeds: c.feeds_for(m).clone(),
+                ai: c.ai_for(m).clone(),
+                battery: c.battery_for(m).clone(),
+            },
+            None => Profile {
+                bar: c.bar.clone(),
+                home: c.home.clone(),
+                weather: c.weather.clone(),
+                search: c.search.clone(),
+                cpu: c.cpu.clone(),
+                gpu: c.gpu.clone(),
+                memory: c.memory.clone(),
+                alerts: c.alerts.clone(),
+                feeds: c.feeds.clone(),
+                ai: c.ai.clone(),
+                battery: c.battery.clone(),
+            },
+        }
+    }
+    fn apply(self, c: &mut Config) {
+        c.bar = self.bar;
+        c.home = self.home;
+        c.weather = self.weather;
+        c.search = self.search;
+        c.cpu = self.cpu;
+        c.gpu = self.gpu;
+        c.memory = self.memory;
+        c.alerts = self.alerts;
+        c.feeds = self.feeds;
+        c.ai = self.ai;
+        c.battery = self.battery;
+    }
 }
 
 /// Saved profiles, and which one each monitor uses.
@@ -505,12 +567,10 @@ impl Default for Bar {
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
-            start_pins: None,
-            start_groups: vec![],
-            start_layout: vec![],
             tray_pins: vec![],
             tray_order: vec![],
             tray_all: false,
+            quick_tray: true,
         }
     }
 }
@@ -587,6 +647,20 @@ fn number_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Number>, D:
         OneOrMany::Many(v) => v,
     })
 }
+/// Start fields that older files kept in Bar.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct LegacyStart {
+    pub start_pins: Option<Vec<String>>,
+    pub start_groups: Vec<StartGroup>,
+    pub start_layout: Vec<String>,
+}
+impl LegacyStart {
+    fn any(&self) -> bool {
+        self.start_pins.is_some() || !self.start_groups.is_empty() || !self.start_layout.is_empty()
+    }
+}
+
 impl Config {
     /// One bad value must not throw away the whole file, so each section is read on its own.
     pub fn parse(text: &str) -> Config {
@@ -610,6 +684,7 @@ impl Config {
         let mut c = Config {
             general: section(&t, "general"),
             look: section(&t, "look"),
+            start: section(&t, "start"),
             bar: section(&t, "bar"),
             home: section(&t, "home"),
             weather: section(&t, "weather"),
@@ -649,6 +724,79 @@ impl Config {
                 }
             }
         }
+        // Start pins used to live in each bar profile; they are shared by every screen now.
+        if t.get("start").is_none() {
+            let legacy = |value: Option<&toml::Value>| -> LegacyStart {
+                let Some(bar) = value.and_then(|v| v.as_table()) else { return LegacyStart::default() };
+                toml::Value::Table(bar.clone()).try_into().unwrap_or_default()
+            };
+            let mut chosen = legacy(t.get("bar"));
+            if !chosen.any() {
+                let profiles = t.get("profiles").and_then(|p| p.as_table());
+                let items = profiles.and_then(|p| p.get("items")).and_then(|v| v.as_table());
+                if let (Some(profiles), Some(items)) = (profiles, items) {
+                    let screens = profiles.get("screens").and_then(|v| v.as_table());
+                    if let Some(screens) = screens {
+                        for name in screens.values().filter_map(|v| v.as_str()) {
+                            if !chosen.any() {
+                                chosen = legacy(items.get(name).and_then(|p| p.get("bar")));
+                            }
+                        }
+                    }
+                    for p in items.values() {
+                        if !chosen.any() {
+                            chosen = legacy(p.get("bar"));
+                        }
+                    }
+                }
+            }
+            if chosen.any() {
+                c.start = StartCfg { pins: chosen.start_pins, groups: chosen.start_groups, layout: chosen.start_layout };
+            }
+        }
+        // Profiles from before panels and islands were per-screen inherit the current settings.
+        {
+            let cur = Profile::capture(&c, None);
+            if let Some(items) = t.get("profiles").and_then(|p| p.get("items")).and_then(|v| v.as_table()) {
+                for (name, raw) in items {
+                    let Some(profile) = c.profiles.items.get_mut(name) else { continue };
+                    let missing = |key: &str| raw.get(key).is_none();
+                    if missing("bar") {
+                        profile.bar = cur.bar.clone();
+                    }
+                    if missing("home") {
+                        profile.home = cur.home.clone();
+                    }
+                    if missing("weather") {
+                        profile.weather = cur.weather.clone();
+                    }
+                    if missing("search") {
+                        profile.search = cur.search.clone();
+                    }
+                    if missing("cpu") {
+                        profile.cpu = cur.cpu.clone();
+                    }
+                    if missing("gpu") {
+                        profile.gpu = cur.gpu.clone();
+                    }
+                    if missing("memory") {
+                        profile.memory = cur.memory.clone();
+                    }
+                    if missing("alerts") {
+                        profile.alerts = cur.alerts.clone();
+                    }
+                    if missing("feeds") {
+                        profile.feeds = cur.feeds.clone();
+                    }
+                    if missing("ai") {
+                        profile.ai = cur.ai.clone();
+                    }
+                    if missing("battery") {
+                        profile.battery = cur.battery.clone();
+                    }
+                }
+            }
+        }
         c.repair();
         c
     }
@@ -668,6 +816,8 @@ impl Config {
         for p in items.values_mut() {
             repair_bar(&mut p.bar);
             repair_home(&mut p.home);
+            p.ai.clean();
+            p.alerts.seconds = p.alerts.seconds.clamp(2, 60);
         }
     }
     pub fn load(path: &Path) -> Config {
@@ -682,79 +832,48 @@ impl Config {
         let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
         crate::store::write_atomic(path, text.as_bytes())
     }
-    /// The bar for a monitor: its assigned profile, or the current settings.
-    pub fn bar_for<'a>(&'a self, monitor: &str) -> &'a Bar {
-        self.profiles.screens.get(monitor).and_then(|n| self.profiles.items.get(n)).map_or(&self.bar, |p| &p.bar)
-    }
-    /// The home panel for a monitor: its assigned profile, or the current settings.
-    pub fn home_for<'a>(&'a self, monitor: &str) -> &'a Home {
-        self.profiles.screens.get(monitor).and_then(|n| self.profiles.items.get(n)).map_or(&self.home, |p| &p.home)
-    }
-    /// The bar settings to change for a monitor, editing its assigned profile when it has one.
-    pub fn bar_for_mut<'a>(&'a mut self, monitor: &str) -> &'a mut Bar {
-        if let Some(name) = self.profiles.screens.get(monitor).cloned() {
-            if self.profiles.items.contains_key(&name) {
-                return &mut self.profiles.items.get_mut(&name).unwrap().bar;
-            }
-        }
-        &mut self.bar
-    }
-    /// The home panel settings to change for a monitor, editing its assigned profile when it has one.
-    pub fn home_for_mut<'a>(&'a mut self, monitor: &str) -> &'a mut Home {
-        if let Some(name) = self.profiles.screens.get(monitor).cloned() {
-            if self.profiles.items.contains_key(&name) {
-                return &mut self.profiles.items.get_mut(&name).unwrap().home;
-            }
-        }
-        &mut self.home
-    }
-    /// The name of the saved profile a screen uses, if it has one.
-    pub fn profile_of(&self, monitor: &str) -> Option<&str> {
-        let name = self.profiles.screens.get(monitor)?;
-        self.profiles.items.contains_key(name).then_some(name.as_str())
-    }
-    /// Save the bar and home panel a screen uses under `name`; an existing profile is replaced.
+    /// Save everything a screen uses under `name`; an existing profile is replaced.
     pub fn save_profile_of(&mut self, monitor: &str, name: &str) -> bool {
         let name = name.trim();
         if name.is_empty() {
             return false;
         }
-        let profile = Profile { bar: self.bar_for(monitor).clone(), home: self.home_for(monitor).clone() };
+        let profile = Profile::capture(self, Some(monitor));
         self.profiles.items.insert(name.to_string(), profile);
         true
     }
-    /// Replace an existing profile with the bar and home panel a screen uses.
+    /// Replace an existing profile with everything a screen uses.
     pub fn overwrite_profile_of(&mut self, monitor: &str, name: &str) -> bool {
         if !self.profiles.items.contains_key(name) {
             return false;
         }
-        let profile = Profile { bar: self.bar_for(monitor).clone(), home: self.home_for(monitor).clone() };
+        let profile = Profile::capture(self, Some(monitor));
         self.profiles.items.insert(name.to_string(), profile);
         true
     }
-    /// Save the current bar and home panel under `name`; an existing profile is replaced.
+    /// Save the current settings under `name`; an existing profile is replaced.
     pub fn save_profile(&mut self, name: &str) -> bool {
         let name = name.trim();
         if name.is_empty() {
             return false;
         }
-        let profile = Profile { bar: self.bar.clone(), home: self.home.clone() };
+        let profile = Profile::capture(self, None);
         self.profiles.items.insert(name.to_string(), profile);
         true
     }
-    /// Apply a saved profile's bar and home panel to the current settings.
+    /// Apply a saved profile to the current settings.
     pub fn apply_profile(&mut self, name: &str) -> bool {
         let Some(p) = self.profiles.items.get(name).cloned() else { return false };
-        self.bar = p.bar;
-        self.home = p.home;
+        p.apply(self);
         true
     }
-    /// Replace an existing profile with the current bar and home panel.
+    /// Replace an existing profile with the current settings.
     pub fn overwrite_profile(&mut self, name: &str) -> bool {
         if !self.profiles.items.contains_key(name) {
             return false;
         }
-        self.profiles.items.insert(name.to_string(), Profile { bar: self.bar.clone(), home: self.home.clone() });
+        let profile = Profile::capture(self, None);
+        self.profiles.items.insert(name.to_string(), profile);
         true
     }
     /// Forget a profile, including every screen that was using it.
@@ -774,7 +893,46 @@ impl Config {
             None => self.profiles.screens.remove(monitor).is_some(),
         }
     }
+    /// The name of the saved profile a screen uses, if it has one.
+    pub fn profile_of(&self, monitor: &str) -> Option<&str> {
+        let name = self.profiles.screens.get(monitor)?;
+        self.profiles.items.contains_key(name).then_some(name.as_str())
+    }
 }
+
+macro_rules! per_screen {
+    ($($get:ident, $get_mut:ident, $field:ident, $ty:ty;)+) => {
+        impl Config {
+            $(
+                pub fn $get<'a>(&'a self, monitor: &str) -> &'a $ty {
+                    self.profiles.screens.get(monitor).and_then(|n| self.profiles.items.get(n)).map_or(&self.$field, |p| &p.$field)
+                }
+                pub fn $get_mut<'a>(&'a mut self, monitor: &str) -> &'a mut $ty {
+                    if let Some(name) = self.profiles.screens.get(monitor).cloned() {
+                        if self.profiles.items.contains_key(&name) {
+                            return &mut self.profiles.items.get_mut(&name).unwrap().$field;
+                        }
+                    }
+                    &mut self.$field
+                }
+            )+
+        }
+    };
+}
+
+per_screen!(
+    bar_for, bar_for_mut, bar, Bar;
+    home_for, home_for_mut, home, Home;
+    weather_for, weather_for_mut, weather, WeatherCfg;
+    search_for, search_for_mut, search, SearchCfg;
+    cpu_for, cpu_for_mut, cpu, CpuCfg;
+    gpu_for, gpu_for_mut, gpu, GpuCfg;
+    memory_for, memory_for_mut, memory, MemoryCfg;
+    alerts_for, alerts_for_mut, alerts, Alerts;
+    feeds_for, feeds_for_mut, feeds, Feeds;
+    ai_for, ai_for_mut, ai, Ai;
+    battery_for, battery_for_mut, battery, BatteryCfg;
+);
 
 fn repair_bar(bar: &mut Bar) {
     let mut seen = std::collections::HashSet::new();
@@ -812,7 +970,7 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
-        c.profiles.items.insert("Work".into(), Profile { bar: Bar { edge: Edge::Top, ..Bar::default() }, home: Home::default() });
+        c.profiles.items.insert("Work".into(), Profile { bar: Bar { edge: Edge::Top, ..Bar::default() }, home: Home::default(), ..Profile::default() });
         c.profiles.screens.insert("\\\\.\\DISPLAY1".into(), "Work".into());
         assert!(Config::default().bar.floating_panels);
         c.bar.floating_panels = false;
@@ -839,14 +997,14 @@ mod tests {
     #[test]
     fn start_groups_round_trip() {
         let mut c = Config::default();
-        c.bar.start_pins = Some(vec!["notepad".into()]);
-        c.bar.start_groups = vec![StartGroup { name: "Work".into(), items: vec!["code".into(), "steam:x".into()] }, StartGroup { name: "Play".into(), items: vec![] }];
-        c.bar.start_layout = vec!["group:1".into(), "notepad".into(), "group:0".into()];
+        c.start.pins = Some(vec!["notepad".into()]);
+        c.start.groups = vec![StartGroup { name: "Work".into(), items: vec!["code".into(), "steam:x".into()] }, StartGroup { name: "Play".into(), items: vec![] }];
+        c.start.layout = vec!["group:1".into(), "notepad".into(), "group:0".into()];
         let text = toml::to_string_pretty(&c).unwrap();
         let back = Config::parse(&text);
-        assert_eq!(back.bar.start_groups, c.bar.start_groups);
-        assert_eq!(back.bar.start_pins, c.bar.start_pins);
-        assert_eq!(back.bar.start_layout, c.bar.start_layout);
+        assert_eq!(back.start.groups, c.start.groups);
+        assert_eq!(back.start.pins, c.start.pins);
+        assert_eq!(back.start.layout, c.start.layout);
     }
     #[test]
     fn battery_names_and_icons_round_trip() {
@@ -900,6 +1058,62 @@ mod tests {
         let old = Config::parse("[cpu]\nchart = false\ntemp = false\ntemp_chart = false\npower = false\npower_chart = false\n");
         assert!(!old.cpu.island.usage_chart && !old.cpu.panel.usage_chart && !old.cpu.island.power_chart && !old.cpu.panel.power_chart);
     }
+    #[test]
+    fn old_profiles_inherit_new_sections_and_share_start_pins() {
+        let old = r#"
+[weather]
+units = "fahrenheit"
+[bar]
+start_groups = []
+[profiles.items.Main.bar]
+edge = "top"
+start_pins = ["notepad"]
+[[profiles.items.Main.bar.start_groups]]
+name = "Work"
+items = ["code"]
+[profiles.items.Sub.bar]
+edge = "bottom"
+[profiles.screens]
+"\\\\.\\DISPLAY1" = "Main"
+"\\\\.\\DISPLAY2" = "Sub"
+"#;
+        let c = Config::parse(old);
+        assert_eq!(c.start.pins.as_deref(), Some(&["notepad".to_string()][..]));
+        assert_eq!(c.start.groups.len(), 1);
+        assert_eq!(c.weather_for("\\\\.\\DISPLAY2").units, Units::Fahrenheit);
+        assert_eq!(c.bar_for("\\\\.\\DISPLAY2").edge, Edge::Bottom);
+        let saved = toml::to_string_pretty(&c).unwrap();
+        assert!(saved.contains("[start]"));
+        assert!(!saved.contains("start_pins"));
+    }
+
+    #[test]
+    fn profile_sections_are_saved_and_applied_per_screen() {
+        let mut c = Config::default();
+        c.weather.town = Some(Town { name: "Krakow".into(), region: "PL".into(), lat: 50.0, lon: 20.0 });
+        c.cpu.island.usage_chart = false;
+        c.memory.panel.processes = false;
+        c.ai.detail = Detail::Names;
+        c.battery.hide_names = true;
+        c.start.pins = Some(vec!["notepad".into()]);
+        assert!(c.save_profile("Main"));
+        c.assign_profile("D1", Some("Main"));
+        assert!(c.weather_for("D1").town.is_some());
+        assert!(c.weather.town.is_some());
+        assert!(c.save_profile_of("D1", "Second"));
+        assert_eq!(c.profiles.items["Second"].weather.town, c.weather.town);
+        c.weather_for_mut("D1").town = None;
+        assert!(c.weather_for("D1").town.is_none());
+        assert!(c.weather.town.is_some());
+        assert!(!c.profiles.items["Second"].cpu.island.usage_chart);
+        c.cpu_for_mut("D1").island.usage_chart = true;
+        assert!(c.profiles.items["Main"].cpu.island.usage_chart);
+        assert!(!c.cpu.island.usage_chart);
+        assert!(c.apply_profile("Main"));
+        assert!(c.cpu.island.usage_chart);
+        assert_eq!(c.start.pins, Some(vec!["notepad".into()]));
+    }
+
     #[test]
     fn profiles_save_switch_and_apply_to_a_screen() {
         let mut c = Config::default();

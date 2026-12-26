@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Bar, Config, Island};
+use smooth_core::config::{Agents, Ai, Alerts, AppsOn, Bar, BatteryCfg, Config, CpuCfg, Feeds, GpuCfg, Home, Island, MemoryCfg, SearchCfg, WeatherCfg};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -479,9 +479,12 @@ pub struct State {
     /// Stable keys of `tray` in the same order.
     pub tray_keys: Vec<String>,
 
-    pub weather: Option<Weather>,
+    /// Forecasts by `Town::key`.
+    pub weather: HashMap<String, Weather>,
     pub towns: Vec<Town>,
+    /// Calendar events of the current settings, and of each saved profile that has calendars.
     pub events: Vec<Event>,
+    pub events_by: HashMap<String, Vec<Event>>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
@@ -490,7 +493,8 @@ pub struct State {
     pub found: crate::jobs::Found,
     /// Battery Hub's devices, once it has answered; `None` when it is not running.
     pub hub: Option<smooth_core::battery::Snapshot>,
-    pub github: Vec<(Date, u8, u32)>,
+    /// Public contributions by GitHub user name.
+    pub github: HashMap<String, Vec<(Date, u8, u32)>>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
@@ -581,9 +585,10 @@ impl State {
             volume_until: None,
             tray: vec![],
             tray_keys: vec![],
-            weather: None,
+            weather: HashMap::new(),
             towns: vec![],
             events: vec![],
+            events_by: HashMap::new(),
             own: vec![],
             todos: vec![],
             stash: Default::default(),
@@ -591,7 +596,7 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             hub: None,
-            github: vec![],
+            github: HashMap::new(),
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
@@ -639,13 +644,15 @@ impl State {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
     }
     /// Make sure every Battery Hub device has a draft for its custom name, keeping what is already typed.
-    pub fn seed_device_drafts(&mut self) {
+    pub fn seed_device_drafts(&mut self, monitor: isize) {
         let Some(snap) = &self.hub else { return };
+        let key = self.display_key(monitor).to_string();
+        let names = self.cfg.battery_for(&key).names.clone();
         for d in &snap.devices {
-            let key = Field::DeviceName(d.id.clone());
-            if !self.drafts.contains_key(&key) {
-                let current = self.cfg.battery.names.get(&d.id).cloned().unwrap_or_default();
-                self.drafts.insert(key, TextBox::new(&current));
+            let field = Field::DeviceName(d.id.clone());
+            if let std::collections::btree_map::Entry::Vacant(e) = self.drafts.entry(field) {
+                let current = names.get(&d.id).cloned().unwrap_or_default();
+                e.insert(TextBox::new(&current));
             }
         }
     }
@@ -688,6 +695,59 @@ impl State {
     /// The bar settings of one screen.
     pub fn bar_at(&self, monitor: isize) -> &Bar {
         self.displays.iter().find(|d| d.id == monitor).map(|d| self.cfg.bar_for(&d.key)).unwrap_or(&self.cfg.bar)
+    }
+    /// Stable key of a screen, or empty for the current settings.
+    pub fn display_key(&self, monitor: isize) -> &str {
+        self.displays.iter().find(|d| d.id == monitor).map_or("", |d| d.key.as_str())
+    }
+    pub fn home_at(&self, monitor: isize) -> &Home {
+        self.cfg.home_for(self.display_key(monitor))
+    }
+    pub fn weather_cfg_at(&self, monitor: isize) -> &WeatherCfg {
+        self.cfg.weather_for(self.display_key(monitor))
+    }
+    pub fn weather_at(&self, monitor: isize) -> Option<&Weather> {
+        let town = self.weather_cfg_at(monitor).town.as_ref()?;
+        self.weather.get(&town.key())
+    }
+    pub fn search_at(&self, monitor: isize) -> &SearchCfg {
+        self.cfg.search_for(self.display_key(monitor))
+    }
+    pub fn cpu_at(&self, monitor: isize) -> &CpuCfg {
+        self.cfg.cpu_for(self.display_key(monitor))
+    }
+    pub fn gpu_at(&self, monitor: isize) -> &GpuCfg {
+        self.cfg.gpu_for(self.display_key(monitor))
+    }
+    pub fn memory_at(&self, monitor: isize) -> &MemoryCfg {
+        self.cfg.memory_for(self.display_key(monitor))
+    }
+    pub fn alerts_at(&self, monitor: isize) -> &Alerts {
+        self.cfg.alerts_for(self.display_key(monitor))
+    }
+    pub fn feeds_at(&self, monitor: isize) -> &Feeds {
+        self.cfg.feeds_for(self.display_key(monitor))
+    }
+    pub fn ai_at(&self, monitor: isize) -> &Ai {
+        self.cfg.ai_for(self.display_key(monitor))
+    }
+    pub fn battery_at(&self, monitor: isize) -> &BatteryCfg {
+        self.cfg.battery_for(self.display_key(monitor))
+    }
+    /// Events of the profile used by a screen, or the current settings when it has no profile.
+    pub fn events_at(&self, monitor: isize) -> &[Event] {
+        let key = self.display_key(monitor);
+        if key.is_empty() {
+            return &self.events;
+        }
+        match self.cfg.profile_of(key) {
+            Some(name) => self.events_by.get(name).map_or(&[], Vec::as_slice),
+            None => &self.events,
+        }
+    }
+    pub fn github_at(&self, monitor: isize) -> &[(Date, u8, u32)] {
+        let user = &self.feeds_at(monitor).github;
+        self.github.get(user).map_or(&[], Vec::as_slice)
     }
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {
@@ -746,7 +806,7 @@ impl State {
     pub fn busy_agents(&self) -> Vec<&Agent> {
         let all = || self.agents.iter().flatten();
         let waiting: Vec<_> = all().filter(|a| a.phase.waits()).collect();
-        if waiting.is_empty() && self.cfg.alerts.agents == Agents::All {
+        if waiting.is_empty() && self.alerts_at(self.main).agents == Agents::All {
             all().filter(|a| a.phase == Phase::Working).collect()
         } else {
             waiting
@@ -758,13 +818,13 @@ impl State {
     }
     /// An event starting within the hour.
     fn next_event(&self) -> Option<usize> {
-        self.events.iter().position(|e| !e.all_day && e.start >= self.now - 300 && e.start <= self.now + 3600)
+        self.events_at(self.main).iter().position(|e| !e.all_day && e.start >= self.now - 300 && e.start <= self.now + 3600)
     }
     /// Events of one day, own ones included, in order: start, end, title, place, index of an own event.
-    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String, Option<usize>)> {
+    pub fn agenda(&self, monitor: isize, day: Date) -> Vec<(i64, i64, String, String, Option<usize>)> {
         let (a, b) = (day.at(0), day.add(1).at(0));
         let mut v: Vec<_> = self
-            .events
+            .events_at(monitor)
             .iter()
             .filter(|e| e.start < b && e.end.max(e.start + 1) > a)
             .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
@@ -810,9 +870,9 @@ mod tests {
         let d = Date::new(2026, 12, 24);
         st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {
-            let v = st.agenda(day);
+            let v = st.agenda(1, day);
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
-        assert!(st.agenda(d.add(2)).is_empty());
+        assert!(st.agenda(1, d.add(2)).is_empty());
     }
 }

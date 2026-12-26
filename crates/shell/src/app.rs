@@ -219,11 +219,29 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// Screen whose profile an icon chooser was opened for.
+    pub icon_target: Option<String>,
     quit: bool,
 }
 
 pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
+}
+
+/// Every AI source any profile or the current settings ask for, so one poll can serve them all.
+fn all_sources_ai(c: &Config) -> smooth_core::config::Ai {
+    let mut ai = c.ai.clone();
+    for p in c.profiles.items.values() {
+        ai.t3 |= p.ai.t3;
+        ai.codex |= p.ai.codex;
+        ai.opencode |= p.ai.opencode;
+        for s in &p.ai.sources {
+            if !ai.sources.contains(s) {
+                ai.sources.push(s.clone());
+            }
+        }
+    }
+    ai
 }
 
 impl App {
@@ -308,6 +326,7 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            icon_target: None,
             quit: false,
         };
         a.tidy();
@@ -590,7 +609,7 @@ impl App {
             }
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
-                if self.st.cfg.search.files && q.chars().count() >= 2 {
+                if self.st.search_at(self.panel_monitor()).files && q.chars().count() >= 2 {
                     jobs::files(&self.link, q);
                 }
             }
@@ -607,26 +626,66 @@ impl App {
                 }
             }
             Tick::Weather => {
-                if let Some(t) = &self.st.cfg.weather.town {
-                    jobs::weather(&self.link, t);
+                let mut towns: Vec<(String, smooth_core::feeds::Town)> = vec![];
+                let mut add = |t: Option<&smooth_core::feeds::Town>| {
+                    if let Some(t) = t {
+                        let k = t.key();
+                        if !towns.iter().any(|(key, _)| *key == k) {
+                            towns.push((k, t.clone()));
+                        }
+                    }
+                };
+                add(self.st.cfg.weather.town.as_ref());
+                for p in self.st.cfg.profiles.items.values() {
+                    add(p.weather.town.as_ref());
+                }
+                if !towns.is_empty() {
+                    for (key, t) in towns {
+                        jobs::weather(&self.link, key, &t);
+                    }
                     self.after(Tick::Weather, 30 * 60_000);
                 }
             }
             Tick::Calendars => {
-                let urls = self.st.cfg.feeds.calendars.clone();
-                if !urls.is_empty() {
-                    jobs::calendars(&self.link, urls);
+                let mut jobs: Vec<(Option<String>, Vec<String>)> = vec![];
+                let cur = self.st.cfg.feeds.calendars.clone();
+                if !cur.is_empty() {
+                    jobs.push((None, cur));
+                }
+                for (name, p) in &self.st.cfg.profiles.items {
+                    if !p.feeds.calendars.is_empty() {
+                        jobs.push((Some(name.clone()), p.feeds.calendars.clone()));
+                    }
+                }
+                if !jobs.is_empty() {
+                    for (key, urls) in jobs {
+                        jobs::calendars(&self.link, key, urls);
+                    }
                     self.after(Tick::Calendars, 30 * 60_000);
                 }
             }
             Tick::Github => {
-                if !self.st.cfg.feeds.github.is_empty() {
-                    jobs::github(&self.link, &self.st.cfg.feeds.github);
+                let mut users: Vec<String> = vec![];
+                let mut add = |u: &str| {
+                    let u = u.trim();
+                    if !u.is_empty() && !users.iter().any(|x| x == u) {
+                        users.push(u.to_string());
+                    }
+                };
+                add(&self.st.cfg.feeds.github);
+                for p in self.st.cfg.profiles.items.values() {
+                    add(&p.feeds.github);
+                }
+                if !users.is_empty() {
+                    for u in users {
+                        jobs::github(&self.link, &u);
+                    }
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
             Tick::Limits => {
-                jobs::limits(&self.link, &self.st.cfg.ai);
+                let merged = all_sources_ai(&self.st.cfg);
+                jobs::limits(&self.link, &merged);
                 let ai_on_bar = self.st.cfg.bar.order.contains(&Island::Ai) || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).order.contains(&Island::Ai));
                 self.after(Tick::Limits, if ai_on_bar { 60_000 } else { 600_000 });
             }
@@ -640,7 +699,7 @@ impl App {
                     self.after(Tick::BatteryHub, if widget { 2000 } else { 5000 });
                 }
             }
-            Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
+            Tick::Agents if self.st.alerts_at(self.st.main).agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
                 if now != self.agents_at {
                     self.agents_at = now;
@@ -850,6 +909,7 @@ impl App {
     }
 
     pub fn message(&mut self, m: Msg) {
+        let panel_monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
@@ -1001,7 +1061,7 @@ impl App {
                     let bar = bar.map(|v| v.into_iter().filter(|p| *p != id).collect::<Vec<_>>());
                     self.set(|c| {
                         if let Some(groups) = groups {
-                            crate::views::start::set_groups(&mut c.bar, &groups);
+                            crate::views::start::set_groups(&mut c.start, &groups);
                         }
                         if let Some(bar) = bar {
                             c.bar.pins = Some(bar);
@@ -1038,9 +1098,9 @@ impl App {
                     self.dirty |= topic::SEARCH;
                 }
             }
-            Msg::Weather(w) => match w {
+            Msg::Weather(key, w) => match w {
                 Some(w) => {
-                    st.weather = Some(w);
+                    st.weather.insert(key, w);
                     self.dirty |= topic::WEATHER;
                 }
                 // Perhaps there is no network yet.
@@ -1050,12 +1110,17 @@ impl App {
                 st.towns = v;
                 self.dirty |= topic::VIEW;
             }
-            Msg::Events(v) => {
-                st.events = v;
+            Msg::Events(key, v) => {
+                match key {
+                    Some(name) => {
+                        st.events_by.insert(name, v);
+                    }
+                    None => st.events = v,
+                }
                 self.dirty |= topic::AGENDA;
             }
-            Msg::Github(v) => {
-                st.github = v;
+            Msg::Github(user, v) => {
+                st.github.insert(user, v);
                 self.dirty |= topic::GITHUB;
             }
             Msg::BatteryHub(s) => {
@@ -1063,7 +1128,7 @@ impl App {
                     st.hub = s;
                     self.dirty |= topic::HUB;
                 }
-                st.seed_device_drafts();
+                st.seed_device_drafts(panel_monitor);
             }
             Msg::Limits(accounts, found) => {
                 if st.accounts != accounts || st.found != found {
@@ -1114,14 +1179,25 @@ impl App {
                 self.dirty |= topic::WALL;
             }
             Msg::ChosenIcon(id, path) => {
+                let target = self.icon_target.take();
                 if let Some(dev) = id.strip_prefix(DEVICE_ICON) {
                     let dev = dev.to_string();
-                    self.set(move |c| {
-                        c.battery.icons.insert(dev.clone(), path.clone());
+                    self.set(move |c| match &target {
+                        Some(k) => {
+                            c.battery_for_mut(k).icons.insert(dev.clone(), path.clone());
+                        }
+                        None => {
+                            c.battery.icons.insert(dev.clone(), path.clone());
+                        }
                     });
                 } else {
-                    self.set(move |c| {
-                        c.bar.icons.insert(id.clone(), path.clone());
+                    self.set(move |c| match &target {
+                        Some(k) => {
+                            c.bar_for_mut(k).icons.insert(id.clone(), path.clone());
+                        }
+                        None => {
+                            c.bar.icons.insert(id.clone(), path.clone());
+                        }
                     });
                 }
             }
@@ -1321,7 +1397,8 @@ impl App {
         if q.trim().is_empty() {
             return;
         }
-        self.st.results = crate::search::refresh(&self.st, &q, &self.st.results);
+        let monitor = self.panel_monitor();
+        self.st.results = crate::search::refresh(&self.st, monitor, &q, &self.st.results);
         self.st.selected = self.st.selected.min(self.st.results.len().saturating_sub(1));
     }
 
@@ -1330,16 +1407,16 @@ impl App {
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
-        let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
-        let groups: Vec<smooth_core::config::StartGroup> = st.cfg.bar.start_groups.iter().map(|g| smooth_core::config::StartGroup { name: g.name.clone(), items: mend(&g.items) }).collect();
+        let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.start.pins.as_deref().map(mend));
+        let groups: Vec<smooth_core::config::StartGroup> = st.cfg.start.groups.iter().map(|g| smooth_core::config::StartGroup { name: g.name.clone(), items: mend(&g.items) }).collect();
         let layout: Vec<String> =
-            st.cfg.bar.start_layout.iter().map(|e| if e.starts_with(crate::views::start::GROUP_MARK) { e.clone() } else { mend(std::slice::from_ref(e)).pop().unwrap_or_else(|| e.clone()) }).collect();
+            st.cfg.start.layout.iter().map(|e| if e.starts_with(crate::views::start::GROUP_MARK) { e.clone() } else { mend(std::slice::from_ref(e)).pop().unwrap_or_else(|| e.clone()) }).collect();
         st.taskbar_pins = mend(&st.taskbar_pins);
         self.set(|c| {
             c.bar.pins = bar;
-            c.bar.start_pins = start;
-            c.bar.start_groups = groups;
-            c.bar.start_layout = layout;
+            c.start.pins = start;
+            c.start.groups = groups;
+            c.start.layout = layout;
         });
     }
 
@@ -1494,7 +1571,7 @@ impl App {
     /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
     fn news(&self, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
-        let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
+        let secs = Duration::from_secs(st.alerts_at(st.main).seconds as u64);
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
@@ -1648,7 +1725,8 @@ impl App {
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
-                if self.st.cfg.search.recent {
+                let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
+                if self.st.search_at(monitor).recent {
                     jobs::recent(&self.link);
                 }
             }
@@ -1693,15 +1771,19 @@ impl App {
                 self.later(Tick::Stats, 0);
             }
             What::Settings(_) => {
+                let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
+                let key = self.st.display_key(monitor).to_string();
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::BatteryExe, &c.battery.exe)] {
+                let feeds = c.feeds_for(&key);
+                let battery = c.battery_for(&key);
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &feeds.github), (Field::BatteryExe, &battery.exe)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.drafts.insert(Field::Profile, TextBox::default());
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
                 if matches!(w, What::Settings(Page::Battery)) {
-                    self.st.seed_device_drafts();
+                    self.st.seed_device_drafts(monitor);
                     jobs::battery_hub(&self.link, false);
                     self.after(Tick::BatteryHub, 5000);
                 }
@@ -1783,7 +1865,8 @@ impl App {
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
-                let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
+                let muted = self.st.alerts_at(self.st.main).muted.clone();
+                let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !muted.contains(&n.aumid)).cloned().collect();
                 for n in fresh.into_iter().rev() {
                     self.toast(n);
                 }
@@ -1792,7 +1875,7 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.alerts_at(self.st.main).do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -1805,11 +1888,12 @@ impl App {
             return;
         }
         // The agents of T3 Code are told about by `agents`, which knows the thread.
-        if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
+        let alerts = self.st.alerts_at(self.st.main).clone();
+        if alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
-        let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
-        if self.st.cfg.alerts.codes {
+        let secs = Duration::from_secs(alerts.seconds as u64);
+        if alerts.codes {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
                 self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
@@ -1818,7 +1902,7 @@ impl App {
                 return;
             }
         }
-        if self.st.cfg.alerts.in_pill && !self.quiet() {
+        if alerts.in_pill && !self.quiet() {
             self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
             self.dirty |= topic::NOTES;
         }
@@ -1826,7 +1910,8 @@ impl App {
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
         let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
-        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
+        let secs = self.st.alerts_at(self.st.main).seconds as u64;
+        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(secs), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
@@ -1907,7 +1992,7 @@ impl App {
             tray::Event::Balloon { hwnd, title, body } => {
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
-                if !self.st.cfg.alerts.muted.contains(&id) {
+                if !self.st.alerts_at(self.st.main).muted.contains(&id) {
                     let app = self.st.app_name(&id);
                     self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
                 }
@@ -1917,7 +2002,8 @@ impl App {
     /// Say when a limit is nearly used up, and when it is back.
     fn limits(&mut self) {
         let now = util::now();
-        let seats = usage::seats(&self.st.cfg.ai, &self.st.accounts);
+        let ai = self.st.ai_at(self.st.main).clone();
+        let seats = usage::seats(&ai, &self.st.accounts);
         let mut news = vec![];
         for (p, seat) in self.st.accounts.iter().zip(seats) {
             for w in &p.windows {
@@ -1928,10 +2014,10 @@ impl App {
                 }
             }
         }
-        if self.st.cfg.ai.warn && !self.quiet() {
+        if ai.warn && !self.quiet() {
             for (name, t, w) in news {
                 let what = crate::views::widgets::window_name(&w);
-                let limit = |used| crate::views::bar::limit(&self.st.cfg.ai, used);
+                let limit = |used| crate::views::bar::limit(&ai, used);
                 match t {
                     Turn::NearlyOut if w.resets_at > now => {
                         self.say(&format!("{name}: {}", tr("limit nearly used up")), &format!("{what}: {}, {} {}", limit(w.used), tr("resets in"), smooth_core::date::span(w.resets_at - now)))
@@ -1948,7 +2034,8 @@ impl App {
         self.dirty |= topic::APPS | topic::PILL;
         let (Some(was), Some(now)) = (was, &self.st.agents) else { return };
         let mut news = smooth_core::agents::news(&was, now);
-        news.retain(|a| a.phase.wanted(self.st.cfg.alerts.agents));
+        let alerts_agents = self.st.alerts_at(self.st.main).agents;
+        news.retain(|a| a.phase.wanted(alerts_agents));
         let Some(a) = news.into_iter().max_by_key(|a| (a.phase.waits(), a.phase == Phase::Failed)).cloned() else { return };
         let app = self.st.t3().map_or(String::new(), |a| a.id.clone());
         let looking = !app.is_empty() && self.st.owner.get(&self.st.active) == Some(&app);
@@ -2087,6 +2174,7 @@ impl App {
                 self.open(p.what, Some(p.monitor), None);
             }
         }
+        let main_key = self.st.displays.iter().find(|d| d.id == self.st.main).map(|d| d.key.clone()).unwrap_or_default();
         let g = |c: &Config| {
             let g = &c.general;
             let screens: Vec<(bool, Hide)> = keys
@@ -2106,28 +2194,50 @@ impl App {
         if shown_changed {
             self.reserve();
         }
-        if !now.alerts.shots || !now.feeds.clipboard {
+        if !now.alerts_for(&main_key).shots || !now.feeds.clipboard {
             self.drop_shot();
         }
-        if was.weather.town != now.weather.town {
-            self.st.weather = None;
+        let weather_all = |c: &Config| {
+            let mut v = vec![(String::new(), c.weather.clone())];
+            for (n, p) in &c.profiles.items {
+                v.push((n.clone(), p.weather.clone()));
+            }
+            v
+        };
+        if weather_all(&was) != weather_all(&now) {
+            self.st.weather.clear();
             self.st.towns.clear();
             self.later(Tick::Weather, 0);
         }
-        if was.feeds.calendars != now.feeds.calendars {
+        let cal_all = |c: &Config| {
+            let mut v = vec![(String::new(), c.feeds.calendars.clone())];
+            for (n, p) in &c.profiles.items {
+                v.push((n.clone(), p.feeds.calendars.clone()));
+            }
+            v
+        };
+        if cal_all(&was) != cal_all(&now) {
             self.st.events.clear();
+            self.st.events_by.clear();
             self.later(Tick::Calendars, 0);
         }
-        if was.alerts.agents != now.alerts.agents {
+        if was.alerts_for(&main_key).agents != now.alerts_for(&main_key).agents {
             self.after(Tick::Agents, 0);
         }
-        if was.ai != now.ai {
+        if all_sources_ai(&was) != all_sources_ai(&now) {
             self.after(Tick::Limits, 0);
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
         }
-        if was.feeds.github != now.feeds.github {
+        let github_all = |c: &Config| {
+            let mut v = vec![c.feeds.github.clone()];
+            v.extend(c.profiles.items.values().map(|p| p.feeds.github.clone()));
+            v.sort();
+            v.dedup();
+            v
+        };
+        if github_all(&was) != github_all(&now) {
             self.st.github.clear();
             self.later(Tick::Github, 0);
         }
@@ -2136,15 +2246,10 @@ impl App {
         if pins_changed || hidden_changed {
             self.windows();
         }
-        let start_changed = was.bar.start_pins != now.bar.start_pins
-            || was.bar.start_groups != now.bar.start_groups
-            || was.bar.start_layout != now.bar.start_layout
-            || keys.iter().any(|k| {
-                let (a, b) = (was.bar_for(k), now.bar_for(k));
-                a.start_pins != b.start_pins || a.start_groups != b.start_groups || a.start_layout != b.start_layout
-            });
+        let start_changed = was.start != now.start;
         if pins_changed || start_changed {
-            crate::search::pins_changed(&mut self.st);
+            let monitor = self.panel_monitor();
+            crate::search::pins_changed(&mut self.st, monitor);
         }
         let style_changed = was.bar.icons != now.bar.icons
             || was.bar.magnify != now.bar.magnify

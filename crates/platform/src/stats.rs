@@ -192,7 +192,6 @@ impl Nvml {
 
 struct Pdh {
     query: PDH_HQUERY,
-    temp: Option<PDH_HCOUNTER>,
     power: Option<PDH_HCOUNTER>,
 }
 
@@ -216,23 +215,22 @@ impl Pdh {
         if unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &mut query) } != 0 {
             return None;
         }
-        let temp = pdh_add(query, r"\Thermal Zone Information(*)\High Precision Temperature");
+        // Windows' Thermal Zone Information counter only exposes ACPI zones (often a fixed ~28 ?C),
+        // not the CPU package temperature, so it is not used here.
         let power = pdh_add(query, r"\Energy Meter(*)\Power");
-        if temp.is_none() && power.is_none() {
+        if power.is_none() {
             unsafe {
                 let _ = PdhCloseQuery(query);
             }
             return None;
         }
-        Some(Pdh { query, temp, power })
+        Some(Pdh { query, power })
     }
-    fn read(&self) -> (Option<f32>, Option<f32>) {
+    fn read(&self) -> Option<f32> {
         if unsafe { PdhCollectQueryData(self.query) } != 0 {
-            return (None, None);
+            return None;
         }
-        let temp = self.temp.and_then(read_temp);
-        let power = self.power.and_then(read_power);
-        (temp, power)
+        self.power.and_then(read_power)
     }
 }
 
@@ -263,14 +261,6 @@ fn pdh_items(counter: PDH_HCOUNTER) -> Vec<(String, f64)> {
         }
     }
     out
-}
-
-fn read_temp(counter: PDH_HCOUNTER) -> Option<f32> {
-    // High Precision Temperature is in tenths of a kelvin.
-    pdh_items(counter).into_iter().find_map(|(_, v)| {
-        let c = (v / 10.0 - 273.15) as f32;
-        ((-20.0..=150.0).contains(&c)).then_some(c)
-    })
 }
 
 fn read_power(counter: PDH_HCOUNTER) -> Option<f32> {
@@ -324,7 +314,8 @@ impl Sampler {
             self.pdh_started = true;
             self.pdh = Pdh::open();
         }
-        let (temp, power) = self.pdh.as_ref().map_or((None, None), Pdh::read);
+        let power = self.pdh.as_ref().and_then(Pdh::read);
+        let temp = None;
         if !self.nvml_started {
             self.nvml_started = true;
             self.nvml = Nvml::open();

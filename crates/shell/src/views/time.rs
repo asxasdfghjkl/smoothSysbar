@@ -17,8 +17,8 @@ fn weeks(st: &State) -> usize {
     let start = first.week_start(st.cfg.general.week_starts_monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
-fn agenda_height(st: &State) -> f32 {
-    let n = st.agenda(st.day).len();
+fn agenda_height(st: &State, monitor: isize) -> f32 {
+    let n = st.agenda(monitor, st.day).len();
     if n == 0 {
         40.0
     } else {
@@ -33,7 +33,7 @@ pub fn size(st: &State, time: &Home, ctx: Ctx) -> (f32, f32) {
         y += 52.0 + 10.0;
     }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD;
+        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st, ctx.monitor) + 8.0 + 40.0 + PAD;
     }
     (W, y.min(ctx.h - 24.0))
 }
@@ -101,6 +101,7 @@ fn timer(ui: &mut Ui, r: Rect) {
 
 fn calendar(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
+    let monitor = ui.ctx.monitor;
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
     let mut head = a.cut_top(34.0);
@@ -140,15 +141,15 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
                 c.text
             };
             ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - 4.0), 13.5, 600, col);
-            for k in 0..st.agenda(d).len().min(3) {
-                let n = st.agenda(d).len().min(3) as f32;
+            for k in 0..st.agenda(monitor, d).len().min(3) {
+                let n = st.agenda(monitor, d).len().min(3) as f32;
                 ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.7, if on { c.on_accent } else { c.accent });
             }
             ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
         }
     }
     a.cut_top(8.0);
-    let list = st.agenda(st.day);
+    let list = st.agenda(monitor, st.day);
     if list.is_empty() {
         ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
     }

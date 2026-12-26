@@ -15,7 +15,7 @@ const TRAY_COLS: usize = 8;
 
 fn tray(st: &State, monitor: isize) -> Vec<usize> {
     let bar = st.displays.iter().find(|d| d.id == monitor).map_or(&st.cfg.bar, |d| st.cfg.bar_for(&d.key));
-    if bar.order.contains(&Island::Tray) {
+    if !bar.quick_tray || bar.order.contains(&Island::Tray) {
         vec![]
     } else {
         super::bar::ordered_tray(st, bar, (0..st.tray.len()).filter(|i| super::bar::tray_shown(st, *i)))
@@ -224,9 +224,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     shortcuts(ui, tiles);
     let icons = tray(st, ui.ctx.monitor);
     if !icons.is_empty() {
-        let mut head = a.cut_top(28.0);
-        let s = ui.icon_button(head.cut_right(30.0).center(26.0, 26.0), g::PIN, tr("Show on the bar"), Act::Open(What::Settings(Page::Tray)));
-        s.tip = Some(tr("Show on the bar").into());
+        let head = a.cut_top(28.0);
         ui.text(tr("In the background"), head.inset(4.0, 0.0), 12.5, 600, c.dim);
         for row in icons.chunks(TRAY_COLS) {
             for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
@@ -261,8 +259,11 @@ fn shortcuts(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let focus = st.timer.as_ref().is_some_and(|t| t.focus);
     let tiles: [(char, &str, Option<bool>, Act); 8] = [
-        (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
-        (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus(st.cfg.home.focus_minutes * 60) }),
+        (g::BELL, tr("Quiet"), Some(st.alerts_at(ui.ctx.monitor).do_not_disturb), {
+            let key = st.display_key(ui.ctx.monitor).to_string();
+            Act::Set(Rc::new(move |c| c.alerts_for_mut(&key).do_not_disturb ^= true))
+        }),
+        (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus(st.home_at(ui.ctx.monitor).focus_minutes * 60) }),
         (g::BRUSH, if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
             let dark = c.dark;
             Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }))

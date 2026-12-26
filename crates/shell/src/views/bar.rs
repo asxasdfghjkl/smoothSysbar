@@ -102,16 +102,16 @@ pub fn draw(ui: &mut Ui, i: Island) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar(Some(i))));
-        s.detail = detail(st, bar, i);
+        s.detail = detail(st, bar, ctx.monitor, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
-        s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
+        s.tip = (i == Island::Ai && st.ai_at(ctx.monitor).detail == Detail::Rings).then(|| s.detail.clone());
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, bar, ctx, i);
 }
 
 /// What an island says, in words.
-fn detail(st: &State, bar: &Bar, i: Island) -> String {
+fn detail(st: &State, bar: &Bar, monitor: isize, i: Island) -> String {
     let s = &st.stats;
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
@@ -128,7 +128,7 @@ fn detail(st: &State, bar: &Bar, i: Island) -> String {
                             text += &format!(", {t:.0}°C");
                         }
                         if g.memory_total > 0 {
-                            text += &format!(", {}", vram_text(g, st.cfg.gpu.island.vram));
+                            text += &format!(", {}", vram_text(g, st.gpu_at(monitor).island.vram));
                         }
                         if let Some(w) = g.power {
                             text += &format!(", {w:.0} W");
@@ -145,27 +145,31 @@ fn detail(st: &State, bar: &Bar, i: Island) -> String {
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
-            let all: Vec<_> = on_bar(st).into_iter().map(|(p, w)| format!("{} {}", bar_name(&st.cfg.ai, p, &w), percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
-            let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
+            let ai = st.ai_at(monitor);
+            let all: Vec<_> = on_bar(st, monitor).into_iter().map(|(p, w)| format!("{} {}", bar_name(ai, p, &w), percent(ai.shown(w.used / 100.0)))).collect();
+            let what = if ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
-        Island::Battery => match &st.hub {
-            None => tr("Battery Hub is not running").into(),
-            Some(snap) => match snap.lowest(&st.cfg.battery.hidden) {
-                Some(d) => {
-                    let name = crate::views::widgets::hub_name(st, d);
-                    let level = d.reading().unwrap_or(0);
-                    if name.is_empty() {
-                        format!("{level}%")
-                    } else {
-                        format!("{name} {level}%")
+        Island::Battery => {
+            let battery = st.battery_at(monitor);
+            match &st.hub {
+                None => tr("Battery Hub is not running").into(),
+                Some(snap) => match snap.lowest(&battery.hidden) {
+                    Some(d) => {
+                        let name = crate::views::widgets::hub_name(st, monitor, d);
+                        let level = d.reading().unwrap_or(0);
+                        if name.is_empty() {
+                            format!("{level}%")
+                        } else {
+                            format!("{name} {level}%")
+                        }
                     }
-                }
-                None if snap.ordered(&st.cfg.battery.hidden).is_empty() => tr("No devices").into(),
-                None => tr("No readings").into(),
-            },
-        },
+                    None if snap.ordered(&battery.hidden).is_empty() => tr("No devices").into(),
+                    None => tr("No readings").into(),
+                },
+            }
+        }
         _ => String::new(),
     }
 }
@@ -210,10 +214,11 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
 }
 
 /// The AI accounts on the bar, each with the limits that stand for it.
-fn on_bar(st: &State) -> Vec<(&smooth_core::usage::Plan, smooth_core::usage::Window)> {
-    let seats = smooth_core::usage::seats(&st.cfg.ai, &st.accounts);
+fn on_bar(st: &State, monitor: isize) -> Vec<(&smooth_core::usage::Plan, smooth_core::usage::Window)> {
+    let ai = st.ai_at(monitor);
+    let seats = smooth_core::usage::seats(ai, &st.accounts);
     let now = utc(st);
-    st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).flat_map(|(p, _)| p.picked(&st.cfg.ai.numbers, now).into_iter().map(move |w| (p, w))).collect()
+    st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).flat_map(|(p, _)| p.picked(&ai.numbers, now).into_iter().map(move |w| (p, w))).collect()
 }
 /// An account's name on the bar, with the limit it stands for when that is not simply the fullest.
 fn bar_name(cfg: &Ai, p: &smooth_core::usage::Plan, w: &smooth_core::usage::Window) -> String {
@@ -296,8 +301,8 @@ pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
         Sky::Storm => "⛈️",
     }
 }
-pub fn degrees(st: &State, t: f32) -> String {
-    let t = if st.cfg.weather.units == smooth_core::config::Units::Fahrenheit { t * 1.8 + 32.0 } else { t };
+pub fn degrees(st: &State, monitor: isize, t: f32) -> String {
+    let t = if st.weather_cfg_at(monitor).units == smooth_core::config::Units::Fahrenheit { t * 1.8 + 32.0 } else { t };
     format!("{}°", t.round() as i32)
 }
 pub fn net_glyph(st: &State) -> char {
@@ -337,6 +342,7 @@ fn bolt(p: &smooth_compose::Painter, r: Rect, col: Color) {
 
 fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
     let c = f.c;
+    let monitor = ctx.monitor;
     let day = Date::of(st.now);
     match i {
         Island::Pill => return pill(f, st),
@@ -356,11 +362,11 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     s.detail = detail;
                 }
             };
-            if let Some(w) = &st.weather {
-                chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
+            if let Some(w) = st.weather_at(monitor) {
+                chunk(f, tr("Weather"), degrees(st, monitor, w.temp), Act::Toggle(What::Weather), &mut |f| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     f.gap(5.0);
-                    f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+                    f.text(&degrees(st, monitor, w.temp), 13.0, 600, c.text);
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
@@ -398,7 +404,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
     match i {
         Island::Memory => {
             let s = &st.stats;
-            let view = &st.cfg.memory.island;
+            let view = &st.memory_at(monitor).island;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             gauge(f, v, g::MEMORY);
             if view.percent {
@@ -427,7 +433,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
         }
         Island::Cpu => {
             let v = st.stats.cpu;
-            let view = &st.cfg.cpu.island;
+            let view = &st.cpu_at(monitor).island;
             f.icon(g::CPU, 15.0, c.dim);
             f.gap(7.0);
             f.sized(&percent(v), "88%", 13.0, 600, c.text);
@@ -490,7 +496,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             }
         }
         Island::Gpu => {
-            let view = &st.cfg.gpu.island;
+            let view = &st.gpu_at(monitor).island;
             f.add(17.0, |ui, r| gpu_icon(ui.p, r.center(15.0, 15.0), c.dim));
             f.gap(7.0);
             let busiest = st.stats.gpus.iter().enumerate().max_by(|a, b| a.1.usage.total_cmp(&b.1.usage).then_with(|| b.0.cmp(&a.0)));
@@ -562,9 +568,9 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
         }
         Island::Ai => {
             let mut any = false;
-            let cfg = &st.cfg.ai;
+            let cfg = st.ai_at(monitor);
             if cfg.detail == Detail::Labels {
-                let items = on_bar(st);
+                let items = on_bar(st, monitor);
                 let mut accounts: Vec<&str> = vec![];
                 for (p, _) in &items {
                     if !accounts.contains(&p.id.as_str()) {
@@ -594,11 +600,11 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     return;
                 }
             }
-            if cfg.detail == Detail::Rings && !on_bar(st).is_empty() {
+            if cfg.detail == Detail::Rings && !on_bar(st, monitor).is_empty() {
                 // One small thing, quiet until a limit is nearly used up. The rest is a click away.
                 f.x = (f.h - 24.0) / 2.0;
                 f.add(24.0, |ui, r| {
-                    for (i, (_, w)) in on_bar(st).into_iter().take(3).enumerate() {
+                    for (i, (_, w)) in on_bar(st, monitor).into_iter().take(3).enumerate() {
                         let v = w.used / 100.0;
                         ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
                     }
@@ -606,7 +612,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                 f.x += (f.h - 24.0) / 2.0;
                 return;
             }
-            for (p, w) in on_bar(st) {
+            for (p, w) in on_bar(st, monitor) {
                 let v = w.used / 100.0;
                 let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
@@ -626,7 +632,8 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             }
         }
         Island::Github => {
-            let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
+            let github = st.github_at(monitor);
+            let today = github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
             f.icon(g::CODE, 14.0, c.dim);
             f.gap(8.0);
             f.text(&today.to_string(), 13.0, 600, c.text);
@@ -634,7 +641,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             f.text(tr("today"), 12.5, 400, c.dim);
             f.gap(9.0);
             for i in (0..7).rev() {
-                let level = st.github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
+                let level = github.iter().find(|d| d.0 == day.add(-i)).map_or(0, |d| d.1);
                 f.add(10.0, |ui, r| ui.p.fill(r.center(10.0, 10.0), 3.0, level_color(&c, level)));
                 f.gap(if i > 0 { 3.0 } else { 0.0 });
             }
@@ -660,10 +667,11 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             return;
         }
         Island::Battery => {
-            let hidden = &st.cfg.battery.hidden;
+            let battery = st.battery_at(monitor);
+            let hidden = &battery.hidden;
             let listed: Vec<&smooth_core::battery::Device> = match &st.hub {
                 None => vec![],
-                Some(snap) if st.cfg.battery.all_on_bar => snap.ordered(hidden).into_iter().filter(|d| d.reading().is_some()).collect(),
+                Some(snap) if battery.all_on_bar => snap.ordered(hidden).into_iter().filter(|d| d.reading().is_some()).collect(),
                 Some(snap) => snap.lowest(hidden).into_iter().collect(),
             };
             if listed.is_empty() {
@@ -676,7 +684,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     let level = d.reading();
                     let low = d.low();
                     let col = if low { c.bad } else { c.text };
-                    let choice = st.cfg.battery.icons.get(&d.id).map(|s| s.as_str()).filter(|s| !s.is_empty());
+                    let choice = battery.icons.get(&d.id).map(|s| s.as_str()).filter(|s| !s.is_empty());
                     match choice.filter(|s| s.contains(":\\")) {
                         Some(path) => {
                             let path = path.to_string();
@@ -684,9 +692,9 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                         }
                         None => f.icon(crate::views::widgets::hub_icon_glyph(&d.kind, choice), 16.0, if low { c.bad } else { c.dim }),
                     }
-                    let name = crate::views::widgets::hub_name(st, d);
-                    f.gap(if st.cfg.battery.hide_names || name.is_empty() { 5.0 } else { 6.0 });
-                    if !st.cfg.battery.hide_names && !name.is_empty() {
+                    let name = crate::views::widgets::hub_name(st, monitor, d);
+                    f.gap(if battery.hide_names || name.is_empty() { 5.0 } else { 6.0 });
+                    if !battery.hide_names && !name.is_empty() {
                         f.text(name, 13.0, 600, col);
                         f.gap(6.0);
                     }
@@ -1009,7 +1017,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(16.0);
         }
         Pill::Next(i) => {
-            let e = &st.events[i];
+            let e = &st.events_at(st.main)[i];
             let min = (e.start - st.now + 59) / 60;
             f.gap(16.0);
             f.icon(g::CALENDAR, 15.0, c.accent);

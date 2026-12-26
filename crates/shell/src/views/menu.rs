@@ -66,7 +66,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
         Menu::StartApp(id) => {
-            let [run, pins, gone] = search::with_app(st, id);
+            let [run, pins, gone] = search::with_app(st, monitor, id);
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(None);

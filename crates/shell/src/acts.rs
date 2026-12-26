@@ -88,41 +88,35 @@ impl App {
             Act::StartPin(id, on) => {
                 use crate::views::start::{layout, save_layout, StartSlot};
                 let screen = self.screen_key(at.monitor);
-                let mut bar = screen.as_deref().map_or_else(|| self.st.cfg.bar.clone(), |k| self.st.cfg.bar_for(k).clone());
-                let mut slots = layout(&self.st, &bar);
+                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
+                let mut start = self.st.cfg.start.clone();
+                let mut slots = layout(&self.st, bar);
                 slots.retain(|s| !matches!(s, StartSlot::Item(x) if *x == id));
-                for g in &mut bar.start_groups {
+                for g in &mut start.groups {
                     g.items.retain(|p| *p != id);
                 }
                 if on {
                     slots.push(StartSlot::Item(id));
                 }
-                save_layout(&mut bar, &slots);
-                self.set(move |c| match &screen {
-                    Some(k) => *c.bar_for_mut(k) = bar,
-                    None => c.bar = bar,
-                });
+                save_layout(&mut start, &slots);
+                self.set(move |c| c.start = start);
             }
             Act::StartGroupNew => {
                 use crate::views::start::{layout, save_layout, StartSlot};
                 let screen = self.screen_key(self.panel_monitor());
-                let mut bar = screen.as_deref().map_or_else(|| self.st.cfg.bar.clone(), |k| self.st.cfg.bar_for(k).clone());
-                let existing = crate::views::start::groups(&self.st, &bar);
+                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
+                let mut start = self.st.cfg.start.clone();
+                let existing = crate::views::start::groups(&self.st, bar);
                 let n = (1usize..).find(|n| existing.iter().all(|g| g.name != tr("Group {}").replace("{}", &n.to_string()))).unwrap_or(1);
-                let mut slots = layout(&self.st, &bar);
-                let named = bar.start_groups.len();
-                bar.start_groups.push(smooth_core::config::StartGroup { name: tr("Group {}").replace("{}", &n.to_string()), items: vec![] });
+                let mut slots = layout(&self.st, bar);
+                let named = start.groups.len();
+                start.groups.push(smooth_core::config::StartGroup { name: tr("Group {}").replace("{}", &n.to_string()), items: vec![] });
                 slots.push(StartSlot::Group(named));
-                save_layout(&mut bar, &slots);
-                self.set(move |c| match &screen {
-                    Some(k) => *c.bar_for_mut(k) = bar,
-                    None => c.bar = bar,
-                });
+                save_layout(&mut start, &slots);
+                self.set(move |c| c.start = start);
             }
             Act::StartGroupEdit(idx) => {
-                let screen = self.screen_key(self.panel_monitor());
-                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
-                if let Some(name) = bar.start_groups.get(idx).map(|g| g.name.clone()) {
+                if let Some(name) = self.st.cfg.start.groups.get(idx).map(|g| g.name.clone()) {
                     let f = Field::StartGroup(idx);
                     self.st.drafts.insert(f.clone(), TextBox::new(&name));
                     self.set_field(Some(f));
@@ -132,9 +126,10 @@ impl App {
                 use crate::views::start::{layout, save_layout, StartSlot};
                 self.set_field(None);
                 let screen = self.screen_key(self.panel_monitor());
-                let mut bar = screen.as_deref().map_or_else(|| self.st.cfg.bar.clone(), |k| self.st.cfg.bar_for(k).clone());
-                let Some(removed) = (if idx < bar.start_groups.len() { Some(bar.start_groups[idx].clone()) } else { None }) else { return };
-                let old = layout(&self.st, &bar);
+                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
+                let mut start = self.st.cfg.start.clone();
+                let Some(removed) = start.groups.get(idx).cloned() else { return };
+                let old = layout(&self.st, bar);
                 let mut slots = vec![];
                 for s in old {
                     match s {
@@ -143,13 +138,10 @@ impl App {
                         other => slots.push(other),
                     }
                 }
-                bar.start_groups.remove(idx);
-                save_layout(&mut bar, &slots);
+                start.groups.remove(idx);
+                save_layout(&mut start, &slots);
                 self.st.drafts.retain(|f, _| !matches!(f, Field::StartGroup(_)));
-                self.set(move |c| match &screen {
-                    Some(k) => *c.bar_for_mut(k) = bar,
-                    None => c.bar = bar,
-                });
+                self.set(move |c| c.start = start);
             }
             Act::Uninstall(id) => {
                 self.expect();
@@ -169,6 +161,7 @@ impl App {
                 });
             }
             Act::ChooseIcon(id) => {
+                self.icon_target = self.screen_key(at.monitor);
                 if !matches!(self.panel(), Some(What::Settings(Page::Battery))) {
                     self.close(false);
                 }
@@ -178,7 +171,14 @@ impl App {
                 let screen = self.screen_key(at.monitor);
                 self.set(move |c| {
                     if let Some(dev) = id.strip_prefix(DEVICE_ICON) {
-                        c.battery.icons.remove(dev);
+                        match &screen {
+                            Some(k) => {
+                                c.battery_for_mut(k).icons.remove(dev);
+                            }
+                            None => {
+                                c.battery.icons.remove(dev);
+                            }
+                        }
                     } else {
                         match &screen {
                             Some(k) => {
@@ -496,7 +496,11 @@ impl App {
             Act::Town(t) => {
                 self.st.drafts.insert(Field::Town, TextBox::default());
                 self.set_field(None);
-                self.set(|c| c.weather.town = Some(t));
+                let screen = self.screen_key(at.monitor);
+                self.set(move |c| match &screen {
+                    Some(k) => c.weather_for_mut(k).town = Some(t),
+                    None => c.weather.town = Some(t),
+                });
             }
             Act::Set(f) => self.set(|c| f(c)),
             Act::ApplyProfile(name) => {
@@ -749,7 +753,11 @@ impl App {
                 if let Some(t) = self.st.towns.first().cloned() {
                     clear(self);
                     self.set_field(None);
-                    self.set(|c| c.weather.town = Some(t));
+                    let screen = self.screen_key(self.panel_monitor());
+                    self.set(move |c| match &screen {
+                        Some(k) => c.weather_for_mut(k).town = Some(t),
+                        None => c.weather.town = Some(t),
+                    });
                 }
             }
             Field::Calendar => {
@@ -759,9 +767,14 @@ impl App {
                 } else if let Some(url) = smooth_core::ics::feed_url(raw) {
                     clear(self);
                     self.set_field(None);
-                    self.set(|c| {
-                        if !c.feeds.calendars.contains(&url) {
-                            c.feeds.calendars.push(url)
+                    let screen = self.screen_key(self.panel_monitor());
+                    self.set(move |c| {
+                        let feeds = match &screen {
+                            Some(k) => c.feeds_for_mut(k),
+                            None => &mut c.feeds,
+                        };
+                        if !feeds.calendars.contains(&url) {
+                            feeds.calendars.push(url)
                         }
                     });
                 } else {
@@ -776,9 +789,14 @@ impl App {
                 } else if from.starts_with("https://") || std::path::Path::new(&from).is_file() {
                     clear(self);
                     self.set_field(None);
-                    self.set(|c| {
-                        if !c.ai.sources.contains(&from) {
-                            c.ai.sources.push(from)
+                    let screen = self.screen_key(self.panel_monitor());
+                    self.set(move |c| {
+                        let ai = match &screen {
+                            Some(k) => c.ai_for_mut(k),
+                            None => &mut c.ai,
+                        };
+                        if !ai.sources.contains(&from) {
+                            ai.sources.push(from)
                         }
                     });
                 } else if !from.is_empty() {
@@ -811,9 +829,19 @@ impl App {
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
-                self.set(|c| c.feeds.github = name)
+                let screen = self.screen_key(self.panel_monitor());
+                self.set(move |c| match &screen {
+                    Some(k) => c.feeds_for_mut(k).github = name,
+                    None => c.feeds.github = name,
+                })
             }
-            Field::BatteryExe => self.set(|c| c.battery.exe = t),
+            Field::BatteryExe => {
+                let screen = self.screen_key(self.panel_monitor());
+                self.set(move |c| match &screen {
+                    Some(k) => c.battery_for_mut(k).exe = t,
+                    None => c.battery.exe = t,
+                })
+            }
             Field::DeviceName(id) => {
                 let value = if raw.is_empty() {
                     None
@@ -822,23 +850,25 @@ impl App {
                 } else {
                     Some(t)
                 };
-                self.set(move |c| match value {
-                    None => {
-                        c.battery.names.remove(&id);
-                    }
-                    Some(name) => {
-                        c.battery.names.insert(id, name);
+                let screen = self.screen_key(self.panel_monitor());
+                self.set(move |c| {
+                    let bat = match &screen {
+                        Some(k) => c.battery_for_mut(k),
+                        None => &mut c.battery,
+                    };
+                    match value {
+                        None => {
+                            bat.names.remove(&id);
+                        }
+                        Some(name) => {
+                            bat.names.insert(id, name);
+                        }
                     }
                 });
             }
             Field::StartGroup(idx) if !t.is_empty() => {
-                let screen = self.screen_key(self.panel_monitor());
                 self.set(move |c| {
-                    let bar = match &screen {
-                        Some(k) => c.bar_for_mut(k),
-                        None => &mut c.bar,
-                    };
-                    if let Some(g) = bar.start_groups.get_mut(idx) {
+                    if let Some(g) = c.start.groups.get_mut(idx) {
                         g.name = t;
                     }
                 });

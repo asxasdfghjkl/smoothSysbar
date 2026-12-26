@@ -286,6 +286,28 @@ fn home_act(screen: &str, f: impl Fn(&mut Home) + 'static) -> Act {
     Act::Set(Rc::new(move |c: &mut Config| f(c.home_for_mut(&k))))
 }
 
+macro_rules! section_act {
+    ($name:ident, $get:ident, $ty:ty) => {
+        fn $name(screen: &str, f: impl Fn(&mut $ty) + 'static) -> Act {
+            let k = screen.to_string();
+            Act::Set(Rc::new(move |c: &mut Config| f(c.$get(&k))))
+        }
+    };
+}
+section_act!(search_act, search_for_mut, SearchCfg);
+section_act!(cpu_act, cpu_for_mut, CpuCfg);
+section_act!(gpu_act, gpu_for_mut, GpuCfg);
+section_act!(memory_act, memory_for_mut, MemoryCfg);
+section_act!(alerts_act, alerts_for_mut, Alerts);
+section_act!(ai_act, ai_for_mut, Ai);
+section_act!(battery_act, battery_for_mut, BatteryCfg);
+
+macro_rules! picks_sec {
+    ($key:expr, $cur:expr, $get:ident, $b:ident; $($label:expr => $val:expr),+ $(,)?) => {
+        &[$(($label, $cur == $val, { let k = $key.clone(); Rc::new(move |c: &mut Config| c.$get(&k).$b = $val) as Change }),)+]
+    };
+}
+
 fn screen_badge(number: usize, name: &str) -> String {
     tr("Screen {} · Profile: {}").replacen("{}", &number.to_string(), 1).replacen("{}", name, 1)
 }
@@ -358,7 +380,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Profiles => {
             l.section(tr("Save current settings"));
             l.field(tr("Profile name"), "", Field::Profile, tr("Profile name"));
-            l.note(tr("Saves this screen's bar and home panel as a profile. A profile with the same name is replaced."));
+            l.note(tr("Saves this screen's settings as a profile. A profile with the same name is replaced."));
             l.button(tr("Save profile"), "", tr("Save"), Act::Submit(Field::Profile));
             l.section(tr("Saved profiles"));
             if cfg.profiles.items.is_empty() {
@@ -373,8 +395,8 @@ fn rows(l: &mut List, p: Page) {
                 l.buttons(name, &sub, &[(tr("Apply"), Act::ApplyProfile(name.clone())), (tr("Overwrite"), Act::OverwriteProfile(name.clone())), (tr("Delete"), Act::DeleteProfile(name.clone()))]);
             }
             l.section(tr("Per-screen profiles"));
-            l.note(tr("Each screen can use the current settings or a saved profile's bar and home panel."));
-            l.note(tr("Changes to the bar and home panel apply at once and are saved to the profile used by this screen."));
+            l.note(tr("Each screen can use the current settings or a saved profile's settings."));
+            l.note(tr("Changes to this screen's settings apply at once and are saved to the profile used by this screen."));
             for d in &st.displays {
                 let here = if d.id == monitor { format!(" · {}", tr("This screen")) } else { String::new() };
                 let title = format!("{} {}{}{}", tr("Screen"), d.number, if d.primary { format!(" · {}", tr("Main screen")) } else { String::new() }, here);
@@ -438,7 +460,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("On the disk island"), "", picks_bar!(screen, bar.disk, disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Per-screen profiles"));
-            l.button(tr("Per-screen profiles"), tr("Each screen can use the current settings or a saved profile's bar and home panel."), tr("Profiles"), Act::Open(What::Settings(Page::Profiles)));
+            l.button(tr("Per-screen profiles"), tr("Each screen can use the current settings or a saved profile's settings."), tr("Profiles"), Act::Open(What::Settings(Page::Profiles)));
         }
         Page::Apps => {
             let bar = display.map_or(&cfg.bar, |d| cfg.bar_for(&d.key));
@@ -470,16 +492,17 @@ fn rows(l: &mut List, p: Page) {
                 tr("Saved with this screen's profile"),
                 picks_bar!(screen, bar.start_align, start_align; tr("Centered") => StartAlign::Center, tr("Left aligned to Start") => StartAlign::Left),
             );
-            l.note(tr("Start and search settings other than alignment apply to every screen."));
-            l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
-            l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
+            l.note(tr("Start settings are saved with this screen's profile; pinned items and groups are shared by every screen."));
+            let search = cfg.search_for(&screen);
+            l.switch(tr("Show recent files"), "", search.recent, search_act(&screen, |s| s.recent ^= true));
+            l.switch(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), search.all_apps, search_act(&screen, |s| s.all_apps ^= true));
             l.section(tr("Search"));
             l.pick(
                 tr("Search the web with"),
                 "",
-                picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
+                picks_sec!(&screen, search.engine, search_for_mut, engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
             );
-            l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
+            l.switch(tr("Find files"), tr("Uses the index Windows already keeps"), search.files, search_act(&screen, |s| s.files ^= true));
             l.section(tr("Good to know"));
             l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }
@@ -496,21 +519,23 @@ fn rows(l: &mut List, p: Page) {
                 picks_home!(screen, home.min_height, min_height; "120 px" => 120.0, "160 px" => 160.0, "200 px" => 200.0, "240 px" => 240.0),
             );
             l.section(tr("Notifications"));
-            l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
-            l.toggle(tr("Show in the pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
-            l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; "4 s" => 4, "6 s" => 6, "10 s" => 10, "20 s" => 20));
-            l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
-            l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            let alerts = cfg.alerts_for(&screen);
+            l.switch(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), alerts.do_not_disturb, alerts_act(&screen, |a| a.do_not_disturb ^= true));
+            l.switch(tr("Show in the pill"), "", alerts.in_pill, alerts_act(&screen, |a| a.in_pill ^= true));
+            l.pick(tr("For how long"), "", picks_sec!(&screen, alerts.seconds, alerts_for_mut, seconds; "4 s" => 4, "6 s" => 6, "10 s" => 10, "20 s" => 20));
+            l.switch(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), alerts.codes, alerts_act(&screen, |a| a.codes ^= true));
+            l.switch(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), alerts.shots, alerts_act(&screen, |a| a.shots ^= true));
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),
                 if st.found.t3.is_some() { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
-                picks!(cfg.alerts.agents, alerts.agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
+                picks_sec!(&screen, alerts.agents, alerts_for_mut, agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
             );
             l.section(tr("From other programs"));
-            for id in &cfg.alerts.muted {
+            for id in &alerts.muted {
                 let k = id.clone();
-                l.button(&st.app_name(id), tr("Muted"), tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts.muted.retain(|x| *x != k))));
+                let sk = screen.clone();
+                l.button(&st.app_name(id), tr("Muted"), tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts_for_mut(&sk).muted.retain(|x| *x != k))));
             }
             if st.notes_denied {
                 l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
@@ -526,14 +551,17 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Calendar"));
             l.switch(tr("Calendar"), "", home.calendar, home_act(&screen, |h| h.calendar ^= true));
             l.section(tr("Calendars"));
-            for (i, u) in cfg.feeds.calendars.iter().enumerate() {
+            let feeds = cfg.feeds_for(&screen);
+            for (i, u) in feeds.calendars.iter().enumerate() {
+                let sk = screen.clone();
                 l.button(
                     &short_url(u),
                     tr("Refreshes every half hour"),
                     tr("Remove"),
                     Act::Set(Rc::new(move |c| {
-                        if i < c.feeds.calendars.len() {
-                            c.feeds.calendars.remove(i);
+                        let feeds = c.feeds_for_mut(&sk);
+                        if i < feeds.calendars.len() {
+                            feeds.calendars.remove(i);
                         }
                     })),
                 );
@@ -542,68 +570,86 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Cpu => {
             l.section(tr("Processor"));
-            l.note(tr("These settings apply to every screen."));
+            let cpu = cfg.cpu_for(&screen);
             l.section(tr("On the island"));
-            l.toggle(tr("Show usage chart"), "", cfg.cpu.island.usage_chart, |c| c.cpu.island.usage_chart ^= true);
-            l.toggle(tr("Show temperature"), "", cfg.cpu.island.temp, |c| c.cpu.island.temp ^= true);
-            l.toggle(tr("Show temperature chart"), "", cfg.cpu.island.temp_chart, |c| c.cpu.island.temp_chart ^= true);
-            l.toggle(tr("Show power"), "", cfg.cpu.island.power, |c| c.cpu.island.power ^= true);
-            l.toggle(tr("Show power chart"), "", cfg.cpu.island.power_chart, |c| c.cpu.island.power_chart ^= true);
+            l.switch(tr("Show usage chart"), "", cpu.island.usage_chart, cpu_act(&screen, |c| c.island.usage_chart ^= true));
+            l.switch(tr("Show temperature"), "", cpu.island.temp, cpu_act(&screen, |c| c.island.temp ^= true));
+            l.switch(tr("Show temperature chart"), "", cpu.island.temp_chart, cpu_act(&screen, |c| c.island.temp_chart ^= true));
+            l.switch(tr("Show power"), "", cpu.island.power, cpu_act(&screen, |c| c.island.power ^= true));
+            l.switch(tr("Show power chart"), "", cpu.island.power_chart, cpu_act(&screen, |c| c.island.power_chart ^= true));
             l.section(tr("In the panel"));
-            l.toggle(tr("Show usage chart"), "", cfg.cpu.panel.usage_chart, |c| c.cpu.panel.usage_chart ^= true);
-            l.toggle(tr("Show temperature"), "", cfg.cpu.panel.temp, |c| c.cpu.panel.temp ^= true);
-            l.toggle(tr("Show temperature chart"), "", cfg.cpu.panel.temp_chart, |c| c.cpu.panel.temp_chart ^= true);
-            l.toggle(tr("Show power"), "", cfg.cpu.panel.power, |c| c.cpu.panel.power ^= true);
-            l.toggle(tr("Show power chart"), "", cfg.cpu.panel.power_chart, |c| c.cpu.panel.power_chart ^= true);
+            l.switch(tr("Show usage chart"), "", cpu.panel.usage_chart, cpu_act(&screen, |c| c.panel.usage_chart ^= true));
+            l.switch(tr("Show temperature"), "", cpu.panel.temp, cpu_act(&screen, |c| c.panel.temp ^= true));
+            l.switch(tr("Show temperature chart"), "", cpu.panel.temp_chart, cpu_act(&screen, |c| c.panel.temp_chart ^= true));
+            l.switch(tr("Show power"), "", cpu.panel.power, cpu_act(&screen, |c| c.panel.power ^= true));
+            l.switch(tr("Show power chart"), "", cpu.panel.power_chart, cpu_act(&screen, |c| c.panel.power_chart ^= true));
             l.note(tr("Temperature and power appear when Windows exposes the sensors."));
         }
         Page::Gpu => {
             l.section(tr("Graphics"));
-            l.note(tr("These settings apply to every screen."));
+            let gpu = cfg.gpu_for(&screen);
             l.section(tr("On the island"));
-            l.toggle(tr("Show usage chart"), "", cfg.gpu.island.usage_chart, |c| c.gpu.island.usage_chart ^= true);
-            l.toggle(tr("Show temperature"), "", cfg.gpu.island.temp, |c| c.gpu.island.temp ^= true);
-            l.toggle(tr("Show memory"), "", cfg.gpu.island.memory, |c| c.gpu.island.memory ^= true);
+            l.switch(tr("Show usage chart"), "", gpu.island.usage_chart, gpu_act(&screen, |g| g.island.usage_chart ^= true));
+            l.switch(tr("Show temperature"), "", gpu.island.temp, gpu_act(&screen, |g| g.island.temp ^= true));
+            l.switch(tr("Show memory"), "", gpu.island.memory, gpu_act(&screen, |g| g.island.memory ^= true));
             l.pick(
                 tr("VRAM"),
                 "",
                 &[
-                    (tr("Used"), cfg.gpu.island.vram == VramShow::Used, Rc::new(|c: &mut Config| c.gpu.island.vram = VramShow::Used) as Change),
-                    (tr("Total"), cfg.gpu.island.vram == VramShow::Total, Rc::new(|c: &mut Config| c.gpu.island.vram = VramShow::Total)),
-                    (tr("Used / Total"), cfg.gpu.island.vram == VramShow::UsedTotal, Rc::new(|c: &mut Config| c.gpu.island.vram = VramShow::UsedTotal)),
+                    (tr("Used"), gpu.island.vram == VramShow::Used, {
+                        let k = screen.clone();
+                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).island.vram = VramShow::Used) as Change
+                    }),
+                    (tr("Total"), gpu.island.vram == VramShow::Total, {
+                        let k = screen.clone();
+                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).island.vram = VramShow::Total)
+                    }),
+                    (tr("Used / Total"), gpu.island.vram == VramShow::UsedTotal, {
+                        let k = screen.clone();
+                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).island.vram = VramShow::UsedTotal)
+                    }),
                 ],
             );
-            l.toggle(tr("Show power"), "", cfg.gpu.island.power, |c| c.gpu.island.power ^= true);
+            l.switch(tr("Show power"), "", gpu.island.power, gpu_act(&screen, |g| g.island.power ^= true));
             l.section(tr("In the panel"));
-            l.toggle(tr("Show usage chart"), "", cfg.gpu.panel.usage_chart, |c| c.gpu.panel.usage_chart ^= true);
-            l.toggle(tr("Show temperature"), "", cfg.gpu.panel.temp, |c| c.gpu.panel.temp ^= true);
-            l.toggle(tr("Show memory"), "", cfg.gpu.panel.memory, |c| c.gpu.panel.memory ^= true);
+            l.switch(tr("Show usage chart"), "", gpu.panel.usage_chart, gpu_act(&screen, |g| g.panel.usage_chart ^= true));
+            l.switch(tr("Show temperature"), "", gpu.panel.temp, gpu_act(&screen, |g| g.panel.temp ^= true));
+            l.switch(tr("Show memory"), "", gpu.panel.memory, gpu_act(&screen, |g| g.panel.memory ^= true));
             l.pick(
                 tr("VRAM"),
                 "",
                 &[
-                    (tr("Used"), cfg.gpu.panel.vram == VramShow::Used, Rc::new(|c: &mut Config| c.gpu.panel.vram = VramShow::Used) as Change),
-                    (tr("Total"), cfg.gpu.panel.vram == VramShow::Total, Rc::new(|c: &mut Config| c.gpu.panel.vram = VramShow::Total)),
-                    (tr("Used / Total"), cfg.gpu.panel.vram == VramShow::UsedTotal, Rc::new(|c: &mut Config| c.gpu.panel.vram = VramShow::UsedTotal)),
+                    (tr("Used"), gpu.panel.vram == VramShow::Used, {
+                        let k = screen.clone();
+                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).panel.vram = VramShow::Used) as Change
+                    }),
+                    (tr("Total"), gpu.panel.vram == VramShow::Total, {
+                        let k = screen.clone();
+                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).panel.vram = VramShow::Total)
+                    }),
+                    (tr("Used / Total"), gpu.panel.vram == VramShow::UsedTotal, {
+                        let k = screen.clone();
+                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).panel.vram = VramShow::UsedTotal)
+                    }),
                 ],
             );
-            l.toggle(tr("Show power"), "", cfg.gpu.panel.power, |c| c.gpu.panel.power ^= true);
+            l.switch(tr("Show power"), "", gpu.panel.power, gpu_act(&screen, |g| g.panel.power ^= true));
             l.note(tr("An NVIDIA GPU with NVML is needed"));
         }
         Page::Memory => {
             l.section(tr("Memory"));
-            l.note(tr("These settings apply to every screen."));
+            let memory = cfg.memory_for(&screen);
             l.section(tr("On the island"));
-            l.toggle(tr("Show usage chart"), "", cfg.memory.island.chart, |c| c.memory.island.chart ^= true);
-            l.toggle(tr("Show percentage"), "", cfg.memory.island.percent, |c| c.memory.island.percent ^= true);
-            l.toggle(tr("Show used memory"), "", cfg.memory.island.used, |c| c.memory.island.used ^= true);
-            l.toggle(tr("Show total memory"), "", cfg.memory.island.total, |c| c.memory.island.total ^= true);
+            l.switch(tr("Show usage chart"), "", memory.island.chart, memory_act(&screen, |m| m.island.chart ^= true));
+            l.switch(tr("Show percentage"), "", memory.island.percent, memory_act(&screen, |m| m.island.percent ^= true));
+            l.switch(tr("Show used memory"), "", memory.island.used, memory_act(&screen, |m| m.island.used ^= true));
+            l.switch(tr("Show total memory"), "", memory.island.total, memory_act(&screen, |m| m.island.total ^= true));
             l.section(tr("In the panel"));
-            l.toggle(tr("Show usage chart"), "", cfg.memory.panel.chart, |c| c.memory.panel.chart ^= true);
-            l.toggle(tr("Show percentage"), "", cfg.memory.panel.percent, |c| c.memory.panel.percent ^= true);
-            l.toggle(tr("Show used memory"), "", cfg.memory.panel.used, |c| c.memory.panel.used ^= true);
-            l.toggle(tr("Show total memory"), "", cfg.memory.panel.total, |c| c.memory.panel.total ^= true);
-            l.toggle(tr("Show top processes"), "", cfg.memory.panel.processes, |c| c.memory.panel.processes ^= true);
+            l.switch(tr("Show usage chart"), "", memory.panel.chart, memory_act(&screen, |m| m.panel.chart ^= true));
+            l.switch(tr("Show percentage"), "", memory.panel.percent, memory_act(&screen, |m| m.panel.percent ^= true));
+            l.switch(tr("Show used memory"), "", memory.panel.used, memory_act(&screen, |m| m.panel.used ^= true));
+            l.switch(tr("Show total memory"), "", memory.panel.total, memory_act(&screen, |m| m.panel.total ^= true));
+            l.switch(tr("Show top processes"), "", memory.panel.processes, memory_act(&screen, |m| m.panel.processes ^= true));
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));
@@ -638,12 +684,12 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
         }
         Page::Ai => {
+            let ai = cfg.ai_for(&screen);
             l.section(tr("Where the numbers come from"));
             match st.found.t3 {
                 Some(n) => {
-                    let sub =
-                        format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "個有額度的帳號"));
-                    l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
+                    let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"));
+                    l.switch("T3 Code", &sub, ai.t3, ai_act(&screen, |a| a.t3 ^= true))
                 }
                 None => {
                     l.row("T3 Code", tr("Not on this PC. It knows the limits of all accounts you use in it"), 0.0);
@@ -654,43 +700,45 @@ fn rows(l: &mut List, p: Page) {
             } else {
                 l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
             }
-            l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
+            l.switch("Codex", tr("Reads what it writes down on this PC"), ai.codex, ai_act(&screen, |a| a.codex ^= true));
             match st.found.opencode {
                 Some(n) => {
-                    let sub = if !cfg.ai.opencode {
+                    let sub = if !ai.opencode {
                         tr("Reads your OpenCode Go limits from OpenCode on this PC").to_string()
                     } else if n == 0 {
                         tr("No limits in there").to_string()
                     } else {
-                        format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "個有額度的帳號"))
+                        format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"))
                     };
-                    l.toggle("OpenCode Go", &sub, cfg.ai.opencode, |c| c.ai.opencode ^= true)
+                    l.switch("OpenCode Go", &sub, ai.opencode, ai_act(&screen, |a| a.opencode ^= true))
                 }
                 None => {
                     l.row("OpenCode Go", tr("Not signed in to OpenCode Go on this PC"), 0.0);
                 }
             }
-            for (i, s) in cfg.ai.sources.iter().enumerate() {
+            for s in &ai.sources {
                 let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
-                let sub = match st.found.own.get(i) {
+                let sub = match st.found.own.get(s) {
                     Some(0) => tr("No limits in there").to_string(),
-                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "個有額度的帳號"),
+                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"),
                     None => String::new(),
                 };
                 let gone = s.clone();
-                l.button(&name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ai.sources.retain(|x| *x != gone))));
+                let sk = screen.clone();
+                l.button(&name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ai_for_mut(&sk).sources.retain(|x| *x != gone))));
             }
             l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\…\\limits.json");
             l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
             if !st.accounts.is_empty() {
                 l.section(tr("Accounts"));
-                for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
-                    let used = p.picked(&cfg.ai.numbers, utc(st)).into_iter().next().map_or(String::new(), |w| limit(&cfg.ai, w.used));
+                for (p, seat) in st.accounts.iter().zip(seats(ai, &st.accounts)) {
+                    let used = p.picked(&ai.numbers, utc(st)).into_iter().next().map_or(String::new(), |w| limit(ai, w.used));
                     let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
                     let to = |s: Seat| -> Change {
                         let id = p.id.clone();
+                        let sk = screen.clone();
                         Rc::new(move |c: &mut Config| {
-                            c.ai.accounts.insert(id.clone(), s);
+                            c.ai_for_mut(&sk).accounts.insert(id.clone(), s);
                         })
                     };
                     l.pick(&p.name, &sub, &[(tr("On the bar"), Seat::Bar), (tr("In the panel"), Seat::Panel), (tr("Hidden"), Seat::Hidden)].map(|(n, s)| (n, seat == s, to(s))));
@@ -700,21 +748,25 @@ fn rows(l: &mut List, p: Page) {
             l.pick(
                 tr("How much to show"),
                 tr("A click always shows everything"),
-                picks!(cfg.ai.detail, ai.detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names, tr("Labels") => Detail::Labels),
+                picks_sec!(&screen, ai.detail, ai_for_mut, detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names, tr("Labels") => Detail::Labels),
             );
-            l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
+            l.pick(tr("Numbers and rings show"), "", picks_sec!(&screen, ai.count, ai_for_mut, count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
             l.section(tr("Which limits"));
-            l.toggle(tr("The most used"), "", cfg.ai.numbers.contains(&Number::Fullest), |c| c.ai.flip(Number::Fullest));
-            l.toggle(tr("5 hours"), "", cfg.ai.numbers.contains(&Number::Session), |c| c.ai.flip(Number::Session));
-            l.toggle(tr("Week"), "", cfg.ai.numbers.contains(&Number::Week), |c| c.ai.flip(Number::Week));
-            l.toggle(tr("Month"), "", cfg.ai.numbers.contains(&Number::Month), |c| c.ai.flip(Number::Month));
+            l.switch(tr("The most used"), "", ai.numbers.contains(&Number::Fullest), ai_act(&screen, |a| a.flip(Number::Fullest)));
+            l.switch(tr("5 hours"), "", ai.numbers.contains(&Number::Session), ai_act(&screen, |a| a.flip(Number::Session)));
+            l.switch(tr("Week"), "", ai.numbers.contains(&Number::Week), ai_act(&screen, |a| a.flip(Number::Week)));
+            l.switch(tr("Month"), "", ai.numbers.contains(&Number::Month), ai_act(&screen, |a| a.flip(Number::Month)));
             l.section(tr("Notifications"));
-            l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
+            l.switch(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), ai.warn, ai_act(&screen, |a| a.warn ^= true));
         }
         Page::Weather => {
             l.section(tr("Weather"));
-            match &cfg.weather.town {
-                Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
+            let weather = cfg.weather_for(&screen);
+            match &weather.town {
+                Some(t) => {
+                    let sk = screen.clone();
+                    l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(move |c| c.weather_for_mut(&sk).town = None)));
+                }
                 None => {
                     l.field(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), Field::Town, tr("Search for a town"));
                     for t in st.towns.iter().take(6) {
@@ -722,7 +774,7 @@ fn rows(l: &mut List, p: Page) {
                     }
                 }
             }
-            l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
+            l.pick(tr("Units"), "", picks_sec!(&screen, weather.units, weather_for_mut, units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
         }
         Page::Github => {
             l.section("GitHub");
@@ -732,6 +784,7 @@ fn rows(l: &mut List, p: Page) {
             let bar = display.map_or(&cfg.bar, |d| cfg.bar_for(&d.key));
             l.section(tr("System tray"));
             l.switch(tr("Show all items"), tr("Adds a button for unpinned tray icons"), bar.tray_all, bar_act(&screen, |b| b.tray_all ^= true));
+            l.switch(tr("Show icons in quick settings"), tr("Shows background tray icons in the quick settings panel"), bar.quick_tray, bar_act(&screen, |b| b.quick_tray ^= true));
             l.section(tr("Icons"));
             let icons: Vec<usize> = super::bar::ordered_tray(st, bar, (0..st.tray.len()).filter(|i| super::bar::tray_shown(st, *i)));
             if icons.is_empty() {
@@ -747,51 +800,67 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Battery => {
             l.section("Battery Hub");
+            let battery = cfg.battery_for(&screen);
             match &st.hub {
                 Some(s) => {
-                    let n = s.ordered(&cfg.battery.hidden).len() as u64;
-                    let sub = plural(n, "device", "devices", ["urządzenie", "urządzenia", "urządzeń"], "台裝置");
+                    let n = s.ordered(&battery.hidden).len() as u64;
+                    let sub = plural(n, "device", "devices", ["urz?dzenie", "urz?dzenia", "urz?dze?"], "???");
                     l.row(tr("Battery Hub is running"), &sub, 0.0);
                 }
                 None => {
                     l.row(tr("Battery Hub is not running"), tr("Open Battery Hub to see device levels"), 0.0);
                 }
             }
-            if let Some(exe) = super::widgets::hub_exe(st) {
+            if let Some(exe) = super::widgets::hub_exe(st, monitor) {
                 l.button(tr("Open Battery Hub"), "", tr("Open"), Act::Url(exe));
             }
             l.field(tr("Battery Hub executable"), tr("Leave empty to use the path Battery Hub saved"), Field::BatteryExe, tr("Path to BatteryHub.App.exe"));
             l.section(tr("On the bar"));
-            l.pick(tr("Show"), "", picks!(cfg.battery.all_on_bar, battery.all_on_bar; tr("Lowest device") => false, tr("All devices") => true));
-            l.toggle(tr("Show device names"), tr("Off shows only the icon and the percentage"), !cfg.battery.hide_names, |c| c.battery.hide_names ^= true);
+            l.pick(
+                tr("Show"),
+                "",
+                &[
+                    (tr("Lowest device"), !battery.all_on_bar, {
+                        let k = screen.clone();
+                        Rc::new(move |c: &mut Config| c.battery_for_mut(&k).all_on_bar = false) as Change
+                    }),
+                    (tr("All devices"), battery.all_on_bar, {
+                        let k = screen.clone();
+                        Rc::new(move |c: &mut Config| c.battery_for_mut(&k).all_on_bar = true)
+                    }),
+                ],
+            );
+            l.switch(tr("Show device names"), tr("Off shows only the icon and the percentage"), !battery.hide_names, battery_act(&screen, |b| b.hide_names ^= true));
             l.section(tr("Devices"));
             match &st.hub {
                 Some(s) if s.devices.is_empty() => l.note(tr("No devices in Battery Hub")),
                 Some(s) => {
                     for d in s.ordered(&[]) {
-                        let on = !cfg.battery.hidden.contains(&d.id);
+                        let on = !battery.hidden.contains(&d.id);
                         let sub = match (d.online, d.level) {
                             (true, Some(l)) => format!("{l}%"),
                             (true, None) => tr("Unknown").to_string(),
                             (false, _) => tr("Offline").to_string(),
                         };
                         let id = d.id.clone();
-                        let name = super::widgets::hub_name(st, d);
+                        let sk = screen.clone();
+                        let name = super::widgets::hub_name(st, monitor, d);
                         l.switch(
                             if name.is_empty() { d.name.as_str() } else { name },
                             &sub,
                             on,
                             Act::Set(Rc::new(move |c| {
-                                if c.battery.hidden.contains(&id) {
-                                    c.battery.hidden.retain(|x| *x != id);
+                                let battery = c.battery_for_mut(&sk);
+                                if battery.hidden.contains(&id) {
+                                    battery.hidden.retain(|x| *x != id);
                                 } else {
-                                    c.battery.hidden.push(id.clone());
+                                    battery.hidden.push(id.clone());
                                 }
                             })),
                         );
                         let field = Field::DeviceName(d.id.clone());
                         l.field(tr("Display name"), tr("Empty uses the device name; a space hides it"), field, &d.name);
-                        let choice = cfg.battery.icons.get(&d.id).map(|s| s.as_str()).unwrap_or("");
+                        let choice = battery.icons.get(&d.id).map(|s| s.as_str()).unwrap_or("");
                         let ctl = 5.0 * 34.0 + 4.0 * 4.0;
                         if let Some(q) = l.row(tr("Icon"), "", ctl) {
                             let ui = &mut *l.ui;
@@ -808,12 +877,14 @@ fn rows(l: &mut List, p: Page) {
                                 ui.p.fill(r, 9.0, if on { ui.c.accent.alpha(0.26) } else { ui.c.track });
                                 ui.p.icon(glyph, r, 15.0, if on { ui.c.accent } else { ui.c.dim });
                                 let id = d.id.clone();
+                                let sk = screen.clone();
                                 let v = value.to_string();
                                 let act = Act::Set(Rc::new(move |c: &mut Config| {
+                                    let battery = c.battery_for_mut(&sk);
                                     if v.is_empty() {
-                                        c.battery.icons.remove(&id);
+                                        battery.icons.remove(&id);
                                     } else {
-                                        c.battery.icons.insert(id.clone(), v.clone());
+                                        battery.icons.insert(id.clone(), v.clone());
                                     }
                                 }));
                                 let s = ui.spot(r, tr(label), 9.0, act);
@@ -823,7 +894,7 @@ fn rows(l: &mut List, p: Page) {
                             }
                         }
                         let key = format!("{DEVICE_ICON}{}", d.id);
-                        match cfg.battery.icons.get(&d.id).filter(|s| s.contains(":\\")) {
+                        match battery.icons.get(&d.id).filter(|s| s.contains(":\\")) {
                             Some(path) => {
                                 l.buttons(tr("Picture"), &smooth_platform::util::file_stem(path), &[(tr("Change icon…"), Act::ChooseIcon(key.clone())), (tr("Original icon"), Act::ResetIcon(key))]);
                             }

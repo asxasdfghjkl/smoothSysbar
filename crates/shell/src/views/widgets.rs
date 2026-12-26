@@ -31,21 +31,21 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
-            let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
+            let keys = if preview_player(st, ctx.monitor, id).is_some() { TRANSPORT } else { 0.0 };
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Memory => (340.0, memory_height(st).min(max)),
-            Island::Cpu => (340.0, cpu_height(st).min(max)),
-            Island::Gpu => (360.0, gpu_height(st).min(max)),
+            Island::Memory => (340.0, memory_height(st, ctx.monitor).min(max)),
+            Island::Cpu => (340.0, cpu_height(st, ctx.monitor).min(max)),
+            Island::Gpu => (360.0, gpu_height(st, ctx.monitor).min(max)),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
-            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { CHECKS + plans_height(st) - 10.0 }).min(max).min(620.0)),
+            Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st, ctx.monitor).next().is_none() { 210.0 } else { CHECKS + plans_height(st, ctx.monitor) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Battery => {
-                let n = hub_list(st).len();
+                let n = hub_list(st, ctx.monitor).len();
                 let h = if st.hub.is_none() {
                     254.0
                 } else if n == 0 {
@@ -101,7 +101,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match i {
         Island::Memory => {
             let s = &st.stats;
-            let view = &st.cfg.memory.panel;
+            let monitor = ui.ctx.monitor;
+            let view = &st.memory_at(monitor).panel;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             let mut h = a.cut_top(24.0);
             a.cut_top(6.0);
@@ -129,7 +130,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         Island::Cpu => {
-            let view = &st.cfg.cpu.panel;
+            let monitor = ui.ctx.monitor;
+            let view = &st.cpu_at(monitor).panel;
             let mut h = a.cut_top(24.0);
             a.cut_top(6.0);
             ui.icon_button(h.cut_right(30.0).center(28.0, 28.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Cpu)));
@@ -169,7 +171,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             a.cut_top(6.0);
             ui.icon_button(h.cut_right(30.0).center(28.0, 28.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Gpu)));
             ui.text(tr("Graphics"), h, 15.0, 600, c.text);
-            let view = &st.cfg.gpu.panel;
+            let view = &st.gpu_at(ui.ctx.monitor).panel;
             if st.stats.gpus.is_empty() {
                 let e = a.center(a.w - 40.0, 78.0);
                 gpu_icon(ui.p, rect(e.x, e.y, e.w, 26.0), c.faint);
@@ -309,12 +311,12 @@ fn gpu_card_height(view: &smooth_core::config::GpuView) -> f32 {
     h
 }
 
-fn gpu_height(st: &State) -> f32 {
+fn gpu_height(st: &State, monitor: isize) -> f32 {
     let n = st.stats.gpus.len();
     if n == 0 {
         PAD * 2.0 + 30.0 + 80.0
     } else {
-        PAD * 2.0 + 30.0 + n as f32 * gpu_card_height(&st.cfg.gpu.panel) + (n - 1) as f32 * 10.0
+        PAD * 2.0 + 30.0 + n as f32 * gpu_card_height(&st.gpu_at(monitor).panel) + (n - 1) as f32 * 10.0
     }
 }
 
@@ -370,16 +372,16 @@ fn gpu_card(ui: &mut Ui, r: Rect, gpu: &smooth_platform::stats::Gpu, history: Op
     }
 }
 
-fn memory_height(st: &State) -> f32 {
+fn memory_height(st: &State, monitor: isize) -> f32 {
     let mut h = PAD * 2.0 + 30.0 + 80.0;
-    if st.cfg.memory.panel.processes {
+    if st.memory_at(monitor).panel.processes {
         h += 12.0 + 28.0 + 6.0 + TOP as f32 * 38.0;
     }
     h
 }
 
-fn cpu_height(st: &State) -> f32 {
-    let view = &st.cfg.cpu.panel;
+fn cpu_height(st: &State, monitor: isize) -> f32 {
+    let view = &st.cpu_at(monitor).panel;
     let extra = (view.temp && st.stats.temp.is_some()) as u8 as f32 + (view.power && st.stats.power.is_some()) as u8 as f32;
     PAD * 2.0 + 30.0 + 80.0 + 12.0 + 28.0 + 6.0 + TOP as f32 * 38.0 + extra * 92.0
 }
@@ -462,24 +464,25 @@ fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
 
 fn weather(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
+    let monitor = ui.ctx.monitor;
     let gear = rect(a.right() - 28.0, a.y - 2.0, 30.0, 30.0);
-    let Some(w) = &st.weather else {
+    let Some(w) = st.weather_at(monitor) else {
         ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Weather)));
         ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Weather)));
         return;
     };
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Weather)));
-    let town = st.cfg.weather.town.as_ref().map_or("", |t| t.name.as_str());
+    let town = st.weather_cfg_at(monitor).town.as_ref().map_or("", |t| t.name.as_str());
     let mut h = a.cut_top(64.0);
     h.cut_right(34.0);
     ui.p.text(sky_glyph(w.sky, w.day), h.cut_left(60.0), Ui::style(42.0, 400, c.text, smooth_compose::Align::Left));
     h.cut_left(8.0);
-    ui.text(&degrees(st, w.temp), h.cut_left(84.0), 38.0, 600, c.text);
+    ui.text(&degrees(st, monitor, w.temp), h.cut_left(84.0), 38.0, 600, c.text);
     ui.right(town, rect(h.x, h.y + 10.0, h.w, 22.0), 15.0, 600, c.text);
     ui.right(sky_name(w.sky), rect(h.x, h.y + 32.0, h.w, 18.0), 12.5, 400, c.dim);
     a.cut_top(8.0);
     let row = a.cut_top(24.0).columns(3, 4.0);
-    for (r, (l, v)) in row.into_iter().zip([(tr("Feels like"), degrees(st, w.feels)), (tr("Wind"), format!("{:.0} km/h", w.wind)), (tr("Humidity"), format!("{:.0}%", w.humidity))]) {
+    for (r, (l, v)) in row.into_iter().zip([(tr("Feels like"), degrees(st, monitor, w.feels)), (tr("Wind"), format!("{:.0} km/h", w.wind)), (tr("Humidity"), format!("{:.0}%", w.humidity))]) {
         let lw = ui.p.measure(l, 12.0, 400) + 5.0;
         ui.text(l, r, 12.0, 400, c.faint);
         ui.text(&v, rect(r.x + lw, r.y, r.w - lw, r.h), 12.0, 600, c.dim);
@@ -490,7 +493,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
     for (r, (h, t, s, rain)) in hours.inset(8.0, 8.0).columns(7, 0.0).into_iter().zip(w.hours.iter().step_by(2)) {
         ui.center(&st.clock(*h as i64 * 60), rect(r.x, r.y, r.w, 16.0), 10.8, 400, c.faint);
         ui.p.text(sky_glyph(*s, (6..21).contains(h)), rect(r.x, r.y + 18.0, r.w, 24.0), Ui::style(17.0, 400, c.text, smooth_compose::Align::Center));
-        ui.center(&degrees(st, *t), rect(r.x, r.y + 43.0, r.w, 18.0), 13.0, 600, c.text);
+        ui.center(&degrees(st, monitor, *t), rect(r.x, r.y + 43.0, r.w, 18.0), 13.0, 600, c.text);
         ui.center(&if *rain >= 10.0 { format!("{rain:.0}%") } else { String::new() }, rect(r.x, r.y + 61.0, r.w, 14.0), 10.5, 400, c.accent);
     }
     a.cut_top(10.0);
@@ -500,8 +503,8 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         let name = if n == 0 { tr("Today").to_string() } else { capital(weekday(d.weekday())) };
         ui.text(&name, r.cut_left(108.0), 13.0, 400, c.text);
         ui.p.text(sky_glyph(*s, true), r.cut_left(34.0), Ui::style(15.0, 400, c.text, smooth_compose::Align::Center));
-        ui.right(&degrees(st, *l), r.cut_left(38.0), 12.5, 400, c.dim);
-        ui.right(&degrees(st, *h), r.cut_right(36.0), 12.5, 600, c.text);
+        ui.right(&degrees(st, monitor, *l), r.cut_left(38.0), 12.5, 400, c.dim);
+        ui.right(&degrees(st, monitor, *h), r.cut_right(36.0), 12.5, 600, c.text);
         let b = rect(r.x + 10.0, r.cy() - 2.5, r.w - 14.0, 5.0);
         let k = (hi - lo).max(1.0);
         ui.p.fill(b, 2.5, c.track);
@@ -540,9 +543,9 @@ pub fn window_tag(w: &Window) -> String {
     }
     window_name(w)
 }
-/// The accounts of the panel.
-fn plans(st: &State) -> impl Iterator<Item = &Plan> {
-    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Seat::Hidden).map(|x| x.0)
+/// The accounts of the panel for one screen.
+fn plans(st: &State, monitor: isize) -> impl Iterator<Item = &Plan> {
+    st.accounts.iter().zip(seats(st.ai_at(monitor), &st.accounts)).filter(|x| x.1 != Seat::Hidden).map(|x| x.0)
 }
 const HEAD: f32 = 30.0;
 const LIMIT: f32 = 44.0;
@@ -556,31 +559,36 @@ fn plan_height(p: &Plan, now: i64) -> f32 {
     let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8;
     26.0 + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE + 10.0
 }
-fn plans_height(st: &State) -> f32 {
-    plans(st).map(|p| plan_height(p, utc(st))).sum()
+fn plans_height(st: &State, monitor: isize) -> f32 {
+    plans(st, monitor).map(|p| plan_height(p, utc(st))).sum()
 }
 
 fn limits(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
+    let monitor = ui.ctx.monitor;
+    let ai = st.ai_at(monitor);
     let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
-    let what = if st.cfg.ai.count == Count::Left { tr("what is left") } else { tr("what is used") };
+    let what = if ai.count == Count::Left { tr("what is left") } else { tr("what is used") };
     let w = ui.p.measure(tr("AI limits"), 15.0, 600) + 9.0;
     ui.text(what, rect(a.x + w, a.y + 1.0, a.w - w - 30.0, 24.0), 12.5, 400, ui.c.faint);
     title(ui, &mut a, tr("AI limits"), "");
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     a.cut_top(4.0);
-    if plans(st).next().is_none() {
+    if plans(st, monitor).next().is_none() {
         let foot = a.cut_bottom(36.0);
         ui.empty(a, g::BOLT, tr("No numbers yet"), tr("Choose where they should come from"));
         ui.button(foot, None, tr("Choose sources"), Kind::Normal, Act::Open(What::Settings(Page::Ai)));
         return;
     }
     let row = a.cut_top(30.0).inset(0.0, 1.0);
-    let items = [("The most used", Number::Fullest), ("5 hours", Number::Session), ("Week", Number::Week), ("Month", Number::Month)]
-        .map(|(name, n)| (tr(name).to_string(), st.cfg.ai.numbers.contains(&n), Act::Set(Rc::new(move |c: &mut smooth_core::config::Config| c.ai.flip(n)))));
+    let key = st.display_key(monitor).to_string();
+    let items = [("The most used", Number::Fullest), ("5 hours", Number::Session), ("Week", Number::Week), ("Month", Number::Month)].map(|(name, n)| {
+        let k = key.clone();
+        (tr(name).to_string(), ai.numbers.contains(&n), Act::Set(Rc::new(move |c: &mut smooth_core::config::Config| c.ai_for_mut(&k).flip(n))))
+    });
     checks(ui, row, &items);
     a.cut_top(8.0);
-    ui.out.body = Some((a, plans_height(st)));
+    ui.out.body = Some((a, plans_height(st, monitor)));
 }
 /// Side-by-side boxes that can each be ticked on their own.
 fn checks(ui: &mut Ui, r: Rect, items: &[(String, bool, Act)]) {
@@ -633,7 +641,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         let mut l = q.cut_top(LIMIT);
         let w = w.current(now);
         let v = w.used / 100.0;
-        let shown = st.cfg.ai.shown(v);
+        let shown = st.ai_at(ui.ctx.monitor).shown(v);
         let mut t = l.cut_top(20.0);
         ui.right(&percent(shown), t.cut_right(42.0), 13.0, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
         let left = w.resets_at - now;
@@ -652,7 +660,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         }
         // Where an even pace would be by now.
         if let Some(g) = w.gone(now) {
-            let x = bar.x + bar.w * st.cfg.ai.shown(g);
+            let x = bar.x + bar.w * st.ai_at(ui.ctx.monitor).shown(g);
             ui.p.fill(rect(x.clamp(bar.x + 1.0, bar.right() - 3.0), bar.y - 2.0, 2.0, 11.0), 1.0, c.text.alpha(0.55));
         }
     }
@@ -672,7 +680,9 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
 
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let user = &st.cfg.feeds.github;
+    let monitor = ui.ctx.monitor;
+    let user = &st.feeds_at(monitor).github;
+    let github = st.github_at(monitor);
     let mut h = a.cut_top(24.0);
     a.cut_top(6.0);
     ui.icon_button(h.cut_right(30.0).center(28.0, 28.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Github)));
@@ -680,15 +690,15 @@ fn github(ui: &mut Ui, mut a: Rect) {
     let w = ui.p.measure(user, 12.5, 400) + 4.0;
     ui.right(user, h.cut_right(w), 12.5, 400, c.dim);
     ui.text("GitHub", h, 15.0, 600, c.text);
-    if user.is_empty() || st.github.is_empty() {
+    if user.is_empty() || github.is_empty() {
         ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::CODE, if user.is_empty() { tr("Whose contributions?") } else { tr("Nothing to show yet") }, tr("Enter a user name in settings"));
         ui.button(a.cut_bottom(36.0), None, tr("Open settings"), Kind::Normal, Act::Open(What::Settings(Page::Github)));
         return;
     }
     let today = st.today();
-    let sum = |n: i64| st.github.iter().filter(|d| d.0 > today.add(-n) && d.0 <= today).map(|d| d.2 as u64).sum::<u64>();
+    let sum = |n: i64| github.iter().filter(|d| d.0 > today.add(-n) && d.0 <= today).map(|d| d.2 as u64).sum::<u64>();
     let row = a.cut_top(56.0).columns(3, 8.0);
-    for (r, (l, v)) in row.into_iter().zip([(tr("Today"), sum(1)), (tr("Week"), sum(7)), (tr("Streak"), streak(st, today))]) {
+    for (r, (l, v)) in row.into_iter().zip([(tr("Today"), sum(1)), (tr("Week"), sum(7)), (tr("Streak"), streak(github, today))]) {
         ui.card(r);
         ui.text(&v.to_string(), rect(r.x + 13.0, r.y + 7.0, r.w - 20.0, 24.0), 18.0, 600, c.text);
         ui.text(l, rect(r.x + 13.0, r.y + 31.0, r.w - 20.0, 16.0), 11.5, 400, c.dim);
@@ -697,7 +707,7 @@ fn github(ui: &mut Ui, mut a: Rect) {
     let weeks = 24;
     let first = today.week_start(st.cfg.general.week_starts_monday).add(-(weeks - 1) * 7);
     let cell = (a.w + 3.0) / weeks as f32;
-    for d in &st.github {
+    for d in github {
         let n = d.0.days() - first.days();
         if n >= 0 && d.0 <= today {
             ui.p.fill(rect(a.x + (n / 7) as f32 * cell, a.y + (n % 7) as f32 * cell, cell - 3.0, cell - 3.0), 3.4, level_color(&c, d.1));
@@ -706,8 +716,8 @@ fn github(ui: &mut Ui, mut a: Rect) {
     let area = rect(a.x, a.y, a.w, 7.0 * cell);
     ui.spot(area, tr("Open profile"), 6.0, Act::Url(format!("https://github.com/{user}"))).glow = None;
 }
-fn streak(st: &State, today: Date) -> u64 {
-    let n = |d: Date| st.github.iter().find(|x| x.0 == d).map_or(0, |x| x.2);
+fn streak(github: &[(Date, u8, u32)], today: Date) -> u64 {
+    let n = |d: Date| github.iter().find(|x| x.0 == d).map_or(0, |x| x.2);
     // Today does not break the streak until it is over.
     let start = if n(today) > 0 { 0 } else { 1 };
     (start..400i64).take_while(|i| n(today.add(-i)) > 0).count() as u64
@@ -771,14 +781,14 @@ fn screen(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// The devices Battery Hub knows, not hidden in settings.
-fn hub_list(st: &State) -> Vec<&HubDevice> {
-    st.hub.as_ref().map(|s| s.ordered(&st.cfg.battery.hidden)).unwrap_or_default()
+/// The devices Battery Hub knows, not hidden in the screen's settings.
+fn hub_list(st: &State, monitor: isize) -> Vec<&HubDevice> {
+    st.hub.as_ref().map(|s| s.ordered(&st.battery_at(monitor).hidden)).unwrap_or_default()
 }
 
-/// Where Battery Hub's executable is: the settings, else the path Battery Hub saves for itself.
-pub fn hub_exe(st: &State) -> Option<String> {
-    let own = st.cfg.battery.exe.trim();
+/// Where Battery Hub's executable is: the screen's settings, else the path Battery Hub saves for itself.
+pub fn hub_exe(st: &State, monitor: isize) -> Option<String> {
+    let own = st.battery_at(monitor).exe.trim();
     if !own.is_empty() {
         return Some(own.to_string());
     }
@@ -799,8 +809,8 @@ fn kind_glyph(kind: &str) -> char {
 
 /// The name a device shows: the custom one from the settings, else the one Battery Hub reports.
 /// A custom name made only of spaces hides the name for that device.
-pub fn hub_name<'a>(st: &'a State, d: &'a HubDevice) -> &'a str {
-    match st.cfg.battery.names.get(&d.id) {
+pub fn hub_name<'a>(st: &'a State, monitor: isize, d: &'a HubDevice) -> &'a str {
+    match st.battery_at(monitor).names.get(&d.id) {
         Some(s) if !s.is_empty() && s.trim().is_empty() => "",
         Some(s) if !s.trim().is_empty() => s.trim(),
         _ => d.name.as_str(),
@@ -830,6 +840,7 @@ fn connection_name(c: &str) -> &'static str {
 
 fn battery(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
+    let monitor = ui.ctx.monitor;
     let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
     let refresh = rect(a.right() - 58.0, a.y - 3.0, 30.0, 30.0);
     title(ui, &mut a, tr("Device battery"), "");
@@ -839,7 +850,7 @@ fn battery(ui: &mut Ui, mut a: Rect) {
     let Some(snap) = &st.hub else {
         let foot = a.cut_bottom(36.0);
         ui.empty(a, g::BATTERY[10], tr("Battery Hub is not running"), tr("Open Battery Hub to see device levels"));
-        match hub_exe(st) {
+        match hub_exe(st, monitor) {
             Some(exe) => {
                 ui.button(foot, None, tr("Open Battery Hub"), Kind::Primary, Act::Url(exe));
             }
@@ -849,7 +860,7 @@ fn battery(ui: &mut Ui, mut a: Rect) {
         }
         return;
     };
-    let list = snap.ordered(&st.cfg.battery.hidden);
+    let list = snap.ordered(&st.battery_at(monitor).hidden);
     if list.is_empty() {
         ui.empty(a, g::BATTERY[10], tr("No devices"), tr("Add your devices in Battery Hub"));
         return;
@@ -864,6 +875,7 @@ fn battery(ui: &mut Ui, mut a: Rect) {
 
 fn hub_row(ui: &mut Ui, r: Rect, d: &HubDevice) {
     let (st, c) = (ui.st, ui.c);
+    let monitor = ui.ctx.monitor;
     ui.card(r);
     let mut q = r.inset(14.0, 9.0);
     let level = d.reading();
@@ -885,7 +897,7 @@ fn hub_row(ui: &mut Ui, r: Rect, d: &HubDevice) {
     let w = ui.p.measure(&state_text, 13.5, 600) + 4.0;
     ui.right(&state_text, top.cut_right(w), 13.5, 600, col);
     let icon = top.cut_left(22.0);
-    let choice = st.cfg.battery.icons.get(&d.id).map(|s| s.as_str()).filter(|s| !s.is_empty());
+    let choice = st.battery_at(monitor).icons.get(&d.id).map(|s| s.as_str()).filter(|s| !s.is_empty());
     match choice.filter(|s| s.contains(":\\")) {
         Some(path) => ui.picture(&IconRef::File(path.to_string()), icon),
         None => {
@@ -893,7 +905,7 @@ fn hub_row(ui: &mut Ui, r: Rect, d: &HubDevice) {
         }
     }
     top.cut_left(8.0);
-    let name = hub_name(st, d);
+    let name = hub_name(st, monitor, d);
     if !name.is_empty() {
         ui.text(name, top, 13.5, 600, if d.online { c.text } else { c.dim });
     }
@@ -929,8 +941,8 @@ fn hub_row(ui: &mut Ui, r: Rect, d: &HubDevice) {
 }
 
 /// A preview represents the whole app. Never guess between two sessions or use the current player as a fallback.
-fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
-    if !st.cfg.home.media || st.players.is_empty() {
+fn preview_player<'a>(st: &'a State, monitor: isize, id: &str) -> Option<&'a Player> {
+    if !st.home_at(monitor).media || st.players.is_empty() {
         return None;
     }
     let windows = st.wins.iter().filter_map(|w| Some((st.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
@@ -944,7 +956,7 @@ fn app_windows(ui: &mut Ui, id: &str) {
     let (st, c) = (ui.st, ui.c);
     let list = st.windows_on(id, ui.ctx.monitor);
     let mut area = ui.p.area();
-    let player = preview_player(st, id);
+    let player = preview_player(st, ui.ctx.monitor, id);
     if let Some(p) = player {
         let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);
         let cmd = |b| Cmd::Preview(p.key, b);
@@ -996,7 +1008,7 @@ pub fn body(ui: &mut Ui, w: &What) {
     let st = ui.st;
     let mut a = ui.p.area();
     if *w == What::Widget(Island::Ai) {
-        let all: Vec<_> = plans(st).cloned().collect();
+        let all: Vec<_> = plans(st, ui.ctx.monitor).cloned().collect();
         for p in &all {
             let r = a.cut_top(plan_height(p, utc(st)));
             plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
@@ -1004,7 +1016,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         return;
     }
     if *w == What::Widget(Island::Battery) {
-        let list = hub_list(st);
+        let list = hub_list(st, ui.ctx.monitor);
         for d in list {
             a.cut_top(8.0);
             let r = a.cut_top(60.0);
@@ -1058,13 +1070,13 @@ mod tests {
             updated_at: 0,
             low_battery: -1,
         };
-        assert_eq!(hub_name(&st, &d), "Mouse");
+        assert_eq!(hub_name(&st, 1, &d), "Mouse");
         st.cfg.battery.names.insert("d".into(), " ".into());
-        assert_eq!(hub_name(&st, &d), "");
+        assert_eq!(hub_name(&st, 1, &d), "");
         st.cfg.battery.names.insert("d".into(), " My mouse ".into());
-        assert_eq!(hub_name(&st, &d), "My mouse");
+        assert_eq!(hub_name(&st, 1, &d), "My mouse");
         st.cfg.battery.names.insert("d".into(), String::new());
-        assert_eq!(hub_name(&st, &d), "Mouse");
+        assert_eq!(hub_name(&st, 1, &d), "Mouse");
     }
 
     #[test]
@@ -1072,39 +1084,39 @@ mod tests {
         let mut st = example();
         st.owner.insert(2, "Work".into());
         st.wins.push(Win { hwnd: 2, aumid: "Work.Id".into(), ..st.wins[0].clone() });
-        assert!(preview_player(&st, "Player").is_none());
-        assert!(preview_player(&st, "Work").is_none());
+        assert!(preview_player(&st, 1, "Player").is_none());
+        assert!(preview_player(&st, 1, "Work").is_none());
         st.players[1].app = "Work.Id".into();
-        assert!(preview_player(&st, "Player").is_none());
-        assert_eq!(preview_player(&st, "Work").unwrap().key, 2);
+        assert!(preview_player(&st, 1, "Player").is_none());
+        assert_eq!(preview_player(&st, 1, "Work").unwrap().key, 2);
     }
 
     #[test]
     fn preview_targets_the_owner_even_when_paused() {
         let mut st = example();
-        assert_eq!(preview_player(&st, "Player").unwrap().key, 2);
-        assert!(preview_player(&st, "Unrelated").is_none());
+        assert_eq!(preview_player(&st, 1, "Player").unwrap().key, 2);
+        assert!(preview_player(&st, 1, "Unrelated").is_none());
         for name in ["PLAYER.ID", "player", r"C:\Apps\Player.exe"] {
             st.players[1].app = name.into();
-            assert_eq!(preview_player(&st, "Player").unwrap().key, 2);
+            assert_eq!(preview_player(&st, 1, "Player").unwrap().key, 2);
         }
         st.players.pop();
-        assert!(preview_player(&st, "Player").is_none());
+        assert!(preview_player(&st, 1, "Player").is_none());
     }
 
     #[test]
     fn preview_has_no_controls_for_ambiguous_disabled_or_read_only_sessions() {
         let mut st = example();
         st.players[0].app = "Player.exe".into();
-        assert!(preview_player(&st, "Player").is_none());
+        assert!(preview_player(&st, 1, "Player").is_none());
         st.players.pop();
         st.cfg.home.media = false;
-        assert!(preview_player(&st, "Player").is_none());
+        assert!(preview_player(&st, 1, "Player").is_none());
         st.cfg.home.media = true;
         st.players[0].can_play_pause = false;
-        assert!(preview_player(&st, "Player").is_none());
+        assert!(preview_player(&st, 1, "Player").is_none());
         st.players[0].can_next = true;
-        assert!(preview_player(&st, "Player").is_some());
+        assert!(preview_player(&st, 1, "Player").is_some());
     }
 
     #[test]
