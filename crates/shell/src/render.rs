@@ -101,7 +101,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "start" => What::Start,
-        "start-group" => What::Menu(Menu::StartGroup(1)),
+        "start-group" => What::Menu(Menu::StartGroup(0)),
         "search" => {
             st.drafts.insert(Field::Search, TextBox::new("no"));
             st.field = Some(Field::Search);
@@ -504,6 +504,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.cfg.bar.start_pins = Some(ids[..3].to_vec());
     st.cfg.bar.start_groups =
         vec![smooth_core::config::StartGroup { name: "Work".into(), items: ids[3..7].to_vec() }, smooth_core::config::StartGroup { name: "Play".into(), items: ids[7..].to_vec() }];
+    st.cfg.bar.start_layout = vec![ids[0].clone(), "group:0".into(), ids[1].clone(), ids[2].clone(), "group:1".into()];
     st.tasks = ids
         .iter()
         .enumerate()

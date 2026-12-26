@@ -148,10 +148,12 @@ pub enum Drawn {
         name: String,
         pic: Option<Rc<Bitmap>>,
     },
-    /// A small pinned item among the first four shown in a group frame.
-    MiniTile {
+    /// A group card in Start, its name and first four preview items.
+    GroupCard {
         name: String,
-        pic: Option<Rc<Bitmap>>,
+        previews: Vec<Option<(String, Option<Rc<Bitmap>>)>>,
+        empty: bool,
+        hot: bool,
     },
     /// Where the dragged pinned item would land.
     Placeholder,
@@ -163,6 +165,11 @@ impl PartialEq for Drawn {
             (None, None) => true,
             _ => false,
         };
+        let same_preview = |a: &Option<(String, Option<Rc<Bitmap>>)>, b: &Option<(String, Option<Rc<Bitmap>>)>| match (a, b) {
+            (Some((na, pa)), Some((nb, pb))) => na == nb && same_pic(pa, pb),
+            (None, None) => true,
+            _ => false,
+        };
         match (self, o) {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
@@ -170,7 +177,9 @@ impl PartialEq for Drawn {
             (Drawn::Mark, Drawn::Mark) => true,
             (Drawn::Placeholder, Drawn::Placeholder) => true,
             (Drawn::StartTile { name: a, pic: pa }, Drawn::StartTile { name: b, pic: pb }) => a == b && same_pic(pa, pb),
-            (Drawn::MiniTile { name: a, pic: pa }, Drawn::MiniTile { name: b, pic: pb }) => a == b && same_pic(pa, pb),
+            (Drawn::GroupCard { name: a, previews: pa, empty: ea, hot: ha }, Drawn::GroupCard { name: b, previews: pb, empty: eb, hot: hb }) => {
+                a == b && ea == eb && ha == hb && pa.len() == pb.len() && pa.iter().zip(pb).all(|(a, b)| same_preview(a, b))
+            }
             _ => false,
         }
     }
@@ -433,20 +442,64 @@ pub fn draw_sprite(p: &Painter, st: &State, d: &Drawn, r: Rect) {
                 Some(b) => p.image_fit(b, icon, 1.0),
                 None => letter(p, c, name, icon),
             }
-            p.text(name, rect(r.x + 5.0, r.bottom() - 28.0, r.w - 10.0, 20.0), Ui::style(12.0, 400, c.text, Align::Center));
+            let w = (r.w - 4.0).max(0.0);
+            p.text(&fit_label(p, name, 12.0, 400, w), rect(r.x + 2.0, r.bottom() - 28.0, w, 20.0), Ui::style(12.0, 400, c.text, Align::Center));
         }
-        Drawn::MiniTile { name, pic } => {
-            let q = r.inset(2.0, 2.0);
-            match pic {
-                Some(b) => p.image_fit(b, q, 1.0),
-                None => letter(p, c, name, q),
+        Drawn::GroupCard { name, previews, empty, hot } => {
+            let frame = rect(r.x + 2.0, r.y, r.w - 4.0, 64.0);
+            // Frosted glass: a translucent white gradient with a fine rim, light on top.
+            let (top, mid, low, rim) = if c.dark {
+                (Color::WHITE.alpha(0.20), Color::WHITE.alpha(0.08), Color::WHITE.alpha(0.045), Color::WHITE.alpha(0.26))
+            } else {
+                (Color::WHITE.alpha(0.82), Color::WHITE.alpha(0.55), Color::WHITE.alpha(0.38), Color::WHITE.alpha(0.92))
+            };
+            p.fill_gradient(frame, 17.0, &[(0.0, top), (0.55, mid), (1.0, low)], false);
+            p.stroke(frame, 17.0, 1.0, rim);
+            p.stroke(frame.inset(2.0, 2.0), 15.0, 0.8, if c.dark { Color::WHITE.alpha(0.06) } else { Color::WHITE.alpha(0.34) });
+            if *empty {
+                p.icon(g::FOLDER, frame.center(28.0, 26.0), 22.0, c.faint);
             }
+            let slots = crate::views::start::preview_slots(frame, previews.len());
+            for (preview, slot) in previews.iter().zip(slots) {
+                let Some((item, pic)) = preview else { continue };
+                let q = slot.inset(2.0, 2.0);
+                match pic {
+                    Some(b) => p.image_fit(b, q, 1.0),
+                    None => letter(p, c, item, q),
+                }
+            }
+            if *hot {
+                p.stroke(frame.inset(1.0, 1.0), 16.0, 1.8, c.accent.alpha(0.62));
+            }
+            let label = rect(r.x, frame.bottom() + 2.0, r.w, 20.0);
+            p.text(&fit_label(p, name, 11.5, 500, label.w), label, Ui::style(11.5, 500, c.text, Align::Center));
         }
         Drawn::Placeholder => {
             let q = (r.w.min(r.h) * 0.24).clamp(8.0, 18.0);
             p.fill_gradient(r, q, &[(0.0, c.accent.alpha(0.22)), (1.0, c.accent.alpha(0.08))], false);
             p.stroke(r, q, 1.6, c.accent.alpha(0.62));
         }
+    }
+}
+
+fn fit_label(p: &Painter, s: &str, size: f32, weight: u16, w: f32) -> String {
+    if p.measure(s, size, weight) <= w {
+        return s.into();
+    }
+    let mut out = String::new();
+    for ch in s.chars() {
+        let mut next = out.clone();
+        next.push(ch);
+        next.push('…');
+        if p.measure(&next, size, weight) > w {
+            break;
+        }
+        out.push(ch);
+    }
+    if out.is_empty() {
+        "…".into()
+    } else {
+        out + "…"
     }
 }
 

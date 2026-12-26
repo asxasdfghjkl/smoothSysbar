@@ -163,7 +163,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
 
 pub fn size(st: &State, bar: &Bar, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     if let Menu::StartGroup(idx) = m {
-        return crate::views::start::group_menu_size(st, bar, *idx);
+        return crate::views::start::group_menu_size(st, bar, ctx, *idx);
     }
     let v = items(st, ctx.monitor, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });

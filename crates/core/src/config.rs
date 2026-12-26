@@ -222,8 +222,11 @@ pub struct Bar {
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
-    /// Named groups of pinned Start items, shown below the default Pinned group.
+    /// Named groups of pinned Start items.
     pub start_groups: Vec<StartGroup>,
+    /// Order of default pinned items and `group:<index>` cards in Start's pinned grid.
+    /// Empty follows the older layout: default items first, then groups.
+    pub start_layout: Vec<String>,
     /// Keys of tray icons shown directly on the bar's System tray island.
     pub tray_pins: Vec<String>,
     /// Order of tray icon keys; missing keys follow in the taskbar's order.
@@ -418,6 +421,7 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             start_groups: vec![],
+            start_layout: vec![],
             tray_pins: vec![],
             tray_order: vec![],
             tray_all: false,
@@ -722,10 +726,12 @@ mod tests {
         let mut c = Config::default();
         c.bar.start_pins = Some(vec!["notepad".into()]);
         c.bar.start_groups = vec![StartGroup { name: "Work".into(), items: vec!["code".into(), "steam:x".into()] }, StartGroup { name: "Play".into(), items: vec![] }];
+        c.bar.start_layout = vec!["group:1".into(), "notepad".into(), "group:0".into()];
         let text = toml::to_string_pretty(&c).unwrap();
         let back = Config::parse(&text);
         assert_eq!(back.bar.start_groups, c.bar.start_groups);
         assert_eq!(back.bar.start_pins, c.bar.start_pins);
+        assert_eq!(back.bar.start_layout, c.bar.start_layout);
     }
     #[test]
     fn battery_names_and_icons_round_trip() {

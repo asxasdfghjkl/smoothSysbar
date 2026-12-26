@@ -86,29 +86,37 @@ impl App {
                 });
             }
             Act::StartPin(id, on) => {
+                use crate::views::start::{layout, save_layout, StartSlot};
                 let screen = self.screen_key(at.monitor);
-                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
-                let mut groups = crate::views::start::groups(&self.st, bar);
-                for g in &mut groups {
+                let mut bar = screen.as_deref().map_or_else(|| self.st.cfg.bar.clone(), |k| self.st.cfg.bar_for(k).clone());
+                let mut slots = layout(&self.st, &bar);
+                slots.retain(|s| !matches!(s, StartSlot::Item(x) if *x == id));
+                for g in &mut bar.start_groups {
                     g.items.retain(|p| *p != id);
                 }
                 if on {
-                    groups[0].items.push(id);
+                    slots.push(StartSlot::Item(id));
                 }
+                save_layout(&mut bar, &slots);
                 self.set(move |c| match &screen {
-                    Some(k) => crate::views::start::set_groups(c.bar_for_mut(k), &groups),
-                    None => crate::views::start::set_groups(&mut c.bar, &groups),
+                    Some(k) => *c.bar_for_mut(k) = bar,
+                    None => c.bar = bar,
                 });
             }
             Act::StartGroupNew => {
+                use crate::views::start::{layout, save_layout, StartSlot};
                 let screen = self.screen_key(self.panel_monitor());
-                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
-                let mut groups = crate::views::start::groups(&self.st, bar);
-                let n = (1usize..).find(|n| groups.iter().all(|g| g.name != tr("Group {}").replace("{}", &n.to_string()))).unwrap_or(1);
-                groups.push(smooth_core::config::StartGroup { name: tr("Group {}").replace("{}", &n.to_string()), items: vec![] });
+                let mut bar = screen.as_deref().map_or_else(|| self.st.cfg.bar.clone(), |k| self.st.cfg.bar_for(k).clone());
+                let existing = crate::views::start::groups(&self.st, &bar);
+                let n = (1usize..).find(|n| existing.iter().all(|g| g.name != tr("Group {}").replace("{}", &n.to_string()))).unwrap_or(1);
+                let mut slots = layout(&self.st, &bar);
+                let named = bar.start_groups.len();
+                bar.start_groups.push(smooth_core::config::StartGroup { name: tr("Group {}").replace("{}", &n.to_string()), items: vec![] });
+                slots.push(StartSlot::Group(named));
+                save_layout(&mut bar, &slots);
                 self.set(move |c| match &screen {
-                    Some(k) => crate::views::start::set_groups(c.bar_for_mut(k), &groups),
-                    None => crate::views::start::set_groups(&mut c.bar, &groups),
+                    Some(k) => *c.bar_for_mut(k) = bar,
+                    None => c.bar = bar,
                 });
             }
             Act::StartGroupEdit(idx) => {
@@ -121,19 +129,26 @@ impl App {
                 }
             }
             Act::StartGroupDelete(idx) => {
+                use crate::views::start::{layout, save_layout, StartSlot};
                 self.set_field(None);
                 let screen = self.screen_key(self.panel_monitor());
-                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
-                let mut groups = crate::views::start::groups(&self.st, bar);
-                if idx + 1 >= groups.len() {
-                    return;
+                let mut bar = screen.as_deref().map_or_else(|| self.st.cfg.bar.clone(), |k| self.st.cfg.bar_for(k).clone());
+                let Some(removed) = (if idx < bar.start_groups.len() { Some(bar.start_groups[idx].clone()) } else { None }) else { return };
+                let old = layout(&self.st, &bar);
+                let mut slots = vec![];
+                for s in old {
+                    match s {
+                        StartSlot::Group(n) if n == idx => slots.extend(removed.items.iter().cloned().map(StartSlot::Item)),
+                        StartSlot::Group(n) if n > idx => slots.push(StartSlot::Group(n - 1)),
+                        other => slots.push(other),
+                    }
                 }
-                let removed = groups.remove(idx + 1);
-                groups[0].items.extend(removed.items);
+                bar.start_groups.remove(idx);
+                save_layout(&mut bar, &slots);
                 self.st.drafts.retain(|f, _| !matches!(f, Field::StartGroup(_)));
                 self.set(move |c| match &screen {
-                    Some(k) => crate::views::start::set_groups(c.bar_for_mut(k), &groups),
-                    None => crate::views::start::set_groups(&mut c.bar, &groups),
+                    Some(k) => *c.bar_for_mut(k) = bar,
+                    None => c.bar = bar,
                 });
             }
             Act::Uninstall(id) => {

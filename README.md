@@ -46,7 +46,7 @@ closer look and draw on it. If you do nothing, it goes away by itself, and is in
 
 **Start and search** open with the Windows key: apps, Steam games, settings, files, sums, a few words with a meaning
 of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
-its file is, or uninstalls it. Pinned items can be grouped: drag an icon onto a group's glass frame to add it, click a preview icon to launch it, or click the frame for the whole group.
+its file is, or uninstalls it. Pinned items can be grouped: drag an icon or a group card around the pinned grid, drag icons onto a group's glass frame to add them, click a preview icon to launch it, or click the frame for the whole group. Items can also be reordered in the group popup or dragged out of it back to Pinned.
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
 

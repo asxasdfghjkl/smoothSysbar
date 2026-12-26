@@ -1204,6 +1204,8 @@ impl App {
     pub fn start_over(&mut self) {
         (self.shown, self.hover, self.pointer, self.focus) = (Shown::default(), None, None, None);
         self.st.dragging = None;
+        self.st.drag_menu = None;
+        self.st.drag_at = None;
         self.st.drag_total = None;
         self.st.drag_height = None;
         self.grab = crate::input::Grab::None;
@@ -1305,11 +1307,14 @@ impl App {
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
         let groups: Vec<smooth_core::config::StartGroup> = st.cfg.bar.start_groups.iter().map(|g| smooth_core::config::StartGroup { name: g.name.clone(), items: mend(&g.items) }).collect();
+        let layout: Vec<String> =
+            st.cfg.bar.start_layout.iter().map(|e| if e.starts_with(crate::views::start::GROUP_MARK) { e.clone() } else { mend(std::slice::from_ref(e)).pop().unwrap_or_else(|| e.clone()) }).collect();
         st.taskbar_pins = mend(&st.taskbar_pins);
         self.set(|c| {
             c.bar.pins = bar;
             c.bar.start_pins = start;
             c.bar.start_groups = groups;
+            c.bar.start_layout = layout;
         });
     }
 
@@ -1680,6 +1685,8 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         self.st.dragging = None;
+        self.st.drag_menu = None;
+        self.st.drag_at = None;
         self.st.drag_total = None;
         self.st.drag_height = None;
         let Some(p) = self.shown.panel.take() else { return };
@@ -2101,7 +2108,11 @@ impl App {
         }
         let start_changed = was.bar.start_pins != now.bar.start_pins
             || was.bar.start_groups != now.bar.start_groups
-            || keys.iter().any(|k| was.bar_for(k).start_pins != now.bar_for(k).start_pins || was.bar_for(k).start_groups != now.bar_for(k).start_groups);
+            || was.bar.start_layout != now.bar.start_layout
+            || keys.iter().any(|k| {
+                let (a, b) = (was.bar_for(k), now.bar_for(k));
+                a.start_pins != b.start_pins || a.start_groups != b.start_groups || a.start_layout != b.start_layout
+            });
         if pins_changed || start_changed {
             crate::search::pins_changed(&mut self.st);
         }

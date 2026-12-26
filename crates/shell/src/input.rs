@@ -6,6 +6,7 @@ use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::Role;
 use crate::uia::Ask;
+use crate::views::start::{group_key, layout, parse_group_key, save_layout, size as start_size, StartSlot};
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
@@ -139,17 +140,33 @@ impl App {
                         self.grab = Grab::Tray(key, h);
                         self.drag_tray(n, x);
                     }
-                    (slot, Some(key)) if far > APP_DRAG && self.panel() == Some(&What::Start) && !key.starts_with(crate::views::start::GROUP_DRAG) => {
+                    (slot, Some(key)) if far > APP_DRAG && self.panel() == Some(&What::Start) => {
                         let (slot, place) = (*slot, *place);
                         self.hide_tip();
                         self.feel(n, slot, place, None);
-                        let bar = self.screens[n].bar_for(&self.st);
-                        let ctx = self.screens[n].ctx;
-                        let height = crate::views::start::size(&self.st, bar, ctx).1;
+                        let Some(s) = self.screens[n].surface(slot) else { return };
+                        let (lx, ly, scale) = (x - s.rect.x, y - s.rect.y, self.screens[n].scale);
+                        let menu = match &s.what {
+                            What::Menu(Menu::StartGroup(g)) => Some(*g),
+                            _ => None,
+                        };
+                        let (height, total) = if menu.is_none() {
+                            let bar = self.screens[n].bar_for(&self.st);
+                            let ctx = self.screens[n].ctx;
+                            (Some(start_size(&self.st, bar, ctx).1), self.screens[n].surface(slot).and_then(|s| s.page.body_total()))
+                        } else {
+                            (None, None)
+                        };
                         self.st.dragging = Some(key.clone());
-                        self.st.drag_total = self.screens[n].surface(slot).and_then(|s| s.page.body_total());
-                        self.st.drag_height = Some(height);
+                        self.st.drag_menu = menu;
+                        self.st.drag_at = Some((lx, ly));
+                        self.st.drag_height = height;
+                        self.st.drag_total = total;
                         self.grab = Grab::StartPin(key, slot, h);
+                        let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| {
+                            s.page.held = Some(crate::views::start::GHOST.to_string());
+                            let _ = s.page.carry_at(crate::views::start::GHOST, lx, ly, scale);
+                        });
                         self.drag_start_pin(n, slot, x, y);
                         self.dirty |= topic::VIEW;
                     }
@@ -490,7 +507,12 @@ impl App {
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Tray(..) => self.drop_tray(n),
-            Grab::StartPin(_, slot, _) => self.drop_start_pin(n, slot),
+            Grab::StartPin(_, slot, _) => {
+                if let Some(s) = self.screens[n].surface(slot) {
+                    self.st.drag_at = Some((x - s.rect.x, y - s.rect.y));
+                }
+                self.drop_start_pin(n, slot);
+            }
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -525,12 +547,14 @@ impl App {
                 }
             }
             Grab::StartPin(_, slot, win) => {
-                self.st.dragging = None;
-                self.st.drag_total = None;
-                self.st.drag_height = None;
                 if let Some(n) = self.index(win) {
                     self.drop_start_pin(n, slot);
                 } else {
+                    self.st.dragging = None;
+                    self.st.drag_menu = None;
+                    self.st.drag_at = None;
+                    self.st.drag_total = None;
+                    self.st.drag_height = None;
                     self.dirty |= topic::VIEW;
                 }
             }
@@ -690,47 +714,186 @@ impl App {
     }
 
     fn drop_start_pin(&mut self, n: usize, slot: Slot) {
-        self.st.dragging = None;
+        let dragging = self.st.dragging.take();
+        let menu = self.st.drag_menu.take();
+        let at = self.st.drag_at.take();
         self.st.drag_total = None;
         self.st.drag_height = None;
-        let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.page.release_body_item());
+        let surface = self.screens[n].surface(slot).map(|s| (s.what.clone(), s.rect));
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.page.held = None);
+        // Dropping an item outside its group popup takes it out of the group.
+        if let (Some(named), Some(id)) = (menu, dragging) {
+            let outside = matches!(&surface, Some((What::Menu(Menu::StartGroup(g)), r)) if *g == named && at.is_some_and(|(x, y)| x < 0.0 || y < 0.0 || x >= r.w || y >= r.h));
+            if outside {
+                let key = self.screens[n].key.clone();
+                let mut bar = self.screens[n].bar_for(&self.st).clone();
+                let removed = bar.start_groups.get_mut(named).and_then(|g| g.items.iter().position(|it| *it == id).map(|i| g.items.remove(i)));
+                if let Some(id) = removed {
+                    let mut slots = layout(&self.st, &bar);
+                    slots.retain(|s| !matches!(s, StartSlot::Item(x) if *x == id));
+                    slots.push(StartSlot::Item(id));
+                    save_layout(&mut bar, &slots);
+                    self.set(move |c| *c.bar_for_mut(&key) = bar);
+                    self.close_menu();
+                }
+            }
+        }
         self.dirty |= topic::VIEW;
     }
     fn drag_start_pin(&mut self, n: usize, slot: Slot, x: f32, y: f32) {
-        let Grab::StartPin(id, ..) = &self.grab else { return };
-        let id = id.clone();
+        let Grab::StartPin(key, ..) = &self.grab else { return };
+        let key = key.clone();
         let Some(s) = self.screens[n].surface(slot) else { return };
         let (lx, ly) = (x - s.rect.x, y - s.rect.y);
-        // The tile itself follows the pointer while the list below makes room.
         let scale = self.screens[n].scale;
+        let menu = match &s.what {
+            What::Menu(Menu::StartGroup(g)) => Some(*g),
+            _ => None,
+        };
+        self.st.drag_at = Some((lx, ly));
         let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| {
-            let _ = s.page.drag_body_item(&id, lx, ly, scale);
+            let _ = s.page.carry_at(crate::views::start::GHOST, lx, ly, scale);
         });
-        let Some(s) = self.screens[n].surface(slot) else { return };
-        let groups_now = crate::views::start::groups(&self.st, self.screens[n].bar_for(&self.st));
-        let mut tiles: Vec<(usize, String, Rect)> = vec![];
-        let mut zones: Vec<(usize, Rect)> = vec![];
-        for p in s.page.order() {
-            let Some(spot) = s.page.spot(p) else { continue };
-            let Some(key) = &spot.drag else { continue };
-            let Some(r) = s.page.place(p) else { continue };
-            if let Some(idx) = key.strip_prefix(crate::views::start::GROUP_DRAG).and_then(|v| v.parse::<usize>().ok()) {
-                zones.push((idx, r));
-            } else if let Some(g) = groups_now.iter().position(|g| g.items.iter().any(|it| it == key)) {
-                tiles.push((g, key.clone(), r));
+        if let Some(named) = menu {
+            let Some(s) = self.screens[n].surface(slot) else { return };
+            let mut tiles: Vec<(String, Rect)> = vec![];
+            for p in s.page.order() {
+                let Some(spot) = s.page.spot(p) else { continue };
+                let Some(k) = &spot.drag else { continue };
+                let Some(r) = s.page.place(p) else { continue };
+                tiles.push((k.clone(), r));
             }
-        }
-        let Some((tg, ti)) = crate::views::start::drop_spot(&groups_now, &id, &tiles, &zones, lx, ly) else { return };
-        let Some((sg, si)) = groups_now.iter().enumerate().find_map(|(g, grp)| grp.items.iter().position(|it| *it == id).map(|i| (g, i))) else { return };
-        if (sg, si) == (tg, ti) {
+            let skey = self.screens[n].key.clone();
+            let mut bar = self.screens[n].bar_for(&self.st).clone();
+            let Some(old) = bar.start_groups.get(named).map(|g| g.items.clone()) else { return };
+            let single = [smooth_core::config::StartGroup { name: String::new(), items: old.clone() }];
+            let tiles: Vec<(usize, String, Rect)> = tiles.into_iter().map(|(k, r)| (0, k, r)).collect();
+            let Some((_, at)) = crate::views::start::drop_spot(&single, &key, &tiles, &[], lx, ly) else { return };
+            let mut new_items: Vec<String> = old.iter().filter(|it| **it != key).cloned().collect();
+            let at = at.min(new_items.len());
+            new_items.insert(at, key.clone());
+            if new_items == old {
+                return;
+            }
+            bar.start_groups[named].items = new_items;
+            self.set(move |c| *c.bar_for_mut(&skey) = bar);
             return;
         }
-        let mut groups = groups_now;
-        groups[sg].items.remove(si);
-        let at = ti.min(groups[tg].items.len());
-        groups[tg].items.insert(at, id);
-        let key = self.screens[n].key.clone();
-        self.set(move |c| crate::views::start::set_groups(c.bar_for_mut(&key), &groups));
+        // Main Start drag: move items or group cards within the mixed grid.
+        let Some(s) = self.screens[n].surface(slot) else { return };
+        let mut spot_rects: Vec<(String, Rect)> = vec![];
+        for p in s.page.order() {
+            let Some(spot) = s.page.spot(p) else { continue };
+            let Some(k) = &spot.drag else { continue };
+            let Some(r) = s.page.place(p) else { continue };
+            spot_rects.push((k.clone(), r));
+        }
+        let skey = self.screens[n].key.clone();
+        let bar0 = self.screens[n].bar_for(&self.st).clone();
+        let slots0 = layout(&self.st, &bar0);
+        let mut main_entries: Vec<(StartSlot, Rect)> = vec![];
+        for entry in &slots0 {
+            let k = match entry {
+                StartSlot::Item(id) => id.clone(),
+                StartSlot::Group(g) => group_key(*g),
+            };
+            if let Some((_, r)) = spot_rects.iter().find(|(k2, _)| *k2 == k) {
+                main_entries.push((entry.clone(), *r));
+            }
+        }
+        let zones: Vec<(usize, Rect)> = spot_rects.iter().filter_map(|(k, r)| parse_group_key(k).map(|g| (g, *r))).collect();
+        let default_ids: Vec<String> = slots0.iter().filter_map(|s| if let StartSlot::Item(id) = s { Some(id.clone()) } else { None }).collect();
+        let mut preview_tiles: Vec<(usize, String, Rect)> = vec![];
+        for (k, r) in &spot_rects {
+            if parse_group_key(k).is_some() || default_ids.contains(k) {
+                continue;
+            }
+            if let Some(named) = bar0.start_groups.iter().position(|g| g.items.iter().any(|it| it == k)) {
+                preview_tiles.push((named, k.clone(), *r));
+            }
+        }
+        let mut bar = bar0.clone();
+        let mut slots = slots0.clone();
+        let mut changed = false;
+        if let Some(drag_named) = parse_group_key(&key) {
+            let dragged = StartSlot::Group(drag_named);
+            if let Some((hit, r)) = main_entries.iter().find(|(_, r)| r.contains(lx, ly)) {
+                if *hit != dragged {
+                    let after = lx >= r.cx();
+                    let mut want = slots.clone();
+                    want.retain(|s| *s != dragged);
+                    if let Some(pos) = want.iter().position(|s| s == hit) {
+                        want.insert((pos + after as usize).min(want.len()), dragged);
+                        if want != slots {
+                            slots = want;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        } else {
+            let id = key.clone();
+            if let Some((tg, tid, r)) = preview_tiles.iter().find(|(_, _, r)| r.contains(lx, ly)) {
+                if tid != &id {
+                    let after = lx >= r.cx();
+                    let mut nb = bar.clone();
+                    let mut ns = slots.clone();
+                    ns.retain(|s| !matches!(s, StartSlot::Item(x) if *x == id));
+                    for g in &mut nb.start_groups {
+                        g.items.retain(|it| *it != id);
+                    }
+                    if let Some(g) = nb.start_groups.get_mut(*tg) {
+                        if let Some(pos) = g.items.iter().position(|it| it == tid) {
+                            let at = (pos + after as usize).min(g.items.len());
+                            g.items.insert(at, id.clone());
+                            if nb != bar || ns != slots {
+                                bar = nb;
+                                slots = ns;
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            } else if let Some((tg, _)) = zones.iter().find(|(_, r)| r.contains(lx, ly)) {
+                let mut nb = bar.clone();
+                let mut ns = slots.clone();
+                ns.retain(|s| !matches!(s, StartSlot::Item(x) if *x == id));
+                for g in &mut nb.start_groups {
+                    g.items.retain(|it| *it != id);
+                }
+                if let Some(g) = nb.start_groups.get_mut(*tg) {
+                    g.items.push(id.clone());
+                    if nb != bar || ns != slots {
+                        bar = nb;
+                        slots = ns;
+                        changed = true;
+                    }
+                }
+            } else if let Some((StartSlot::Item(tid), r)) = main_entries.iter().find(|(s, r)| matches!(s, StartSlot::Item(_)) && r.contains(lx, ly)) {
+                if tid != &id {
+                    let after = lx >= r.cx();
+                    let mut nb = bar.clone();
+                    let mut ns = slots.clone();
+                    ns.retain(|s| !matches!(s, StartSlot::Item(x) if *x == id));
+                    for g in &mut nb.start_groups {
+                        g.items.retain(|it| *it != id);
+                    }
+                    if let Some(pos) = ns.iter().position(|s| matches!(s, StartSlot::Item(x) if x == tid)) {
+                        let at = (pos + after as usize).min(ns.len());
+                        ns.insert(at, StartSlot::Item(id.clone()));
+                        if nb != bar || ns != slots {
+                            bar = nb;
+                            slots = ns;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if changed {
+            save_layout(&mut bar, &slots);
+            self.set(move |c| *c.bar_for_mut(&skey) = bar);
+        }
     }
 
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {

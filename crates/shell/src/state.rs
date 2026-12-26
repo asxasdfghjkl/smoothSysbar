@@ -495,8 +495,12 @@ pub struct State {
     /// What the list of copied things shows, and which part of them.
     pub clips: Vec<u64>,
     pub sort: Sort,
-    /// The pinned item being dragged in Start, if any.
+    /// The pinned item or group card being dragged in Start, if any.
     pub dragging: Option<String>,
+    /// Named group whose popup started the drag, when it did not start on Start itself.
+    pub drag_menu: Option<usize>,
+    /// Pointer in the page of the surface that started the drag.
+    pub drag_at: Option<(f32, f32)>,
     /// Height of Start's list to keep while that drag is going on.
     pub drag_total: Option<f32>,
     /// Height of the Start panel itself to keep while dragging.
@@ -586,6 +590,8 @@ impl State {
             clips: vec![],
             sort: Sort::All,
             dragging: None,
+            drag_menu: None,
+            drag_at: None,
             drag_total: None,
             drag_height: None,
             selected: 0,
