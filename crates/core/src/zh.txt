@@ -533,3 +533,5 @@ Gamepad = 遊戲手把
 A picture instead of the built-in icon = 用圖片取代內建圖示
 Display name = 顯示名稱
 Icon = 圖示
+Show device names = 顯示裝置名稱
+Off shows only the icon and the percentage = 關閉後只顯示圖示與百分比

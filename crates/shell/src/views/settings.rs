@@ -588,6 +588,7 @@ fn rows(l: &mut List, p: Page) {
             l.field(tr("Battery Hub executable"), tr("Leave empty to use the path Battery Hub saved"), Field::BatteryExe, tr("Path to BatteryHub.App.exe"));
             l.section(tr("On the bar"));
             l.pick(tr("Show"), "", picks!(cfg.battery.all_on_bar, battery.all_on_bar; tr("Lowest device") => false, tr("All devices") => true));
+            l.toggle(tr("Show device names"), tr("Off shows only the icon and the percentage"), !cfg.battery.hide_names, |c| c.battery.hide_names ^= true);
             l.section(tr("Devices"));
             match &st.hub {
                 Some(s) if s.devices.is_empty() => l.note(tr("No devices in Battery Hub")),

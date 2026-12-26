@@ -486,9 +486,11 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                         }
                         None => f.icon(crate::views::widgets::hub_icon_glyph(&d.kind, choice), 16.0, if low { c.bad } else { c.dim }),
                     }
-                    f.gap(6.0);
-                    f.text(crate::views::widgets::hub_name(st, d), 13.0, 600, col);
-                    f.gap(6.0);
+                    f.gap(if st.cfg.battery.hide_names { 5.0 } else { 6.0 });
+                    if !st.cfg.battery.hide_names {
+                        f.text(crate::views::widgets::hub_name(st, d), 13.0, 600, col);
+                        f.gap(6.0);
+                    }
                     f.sized(&format!("{}%", level.unwrap_or(0)), "100%", 13.0, 600, col);
                     if d.charging {
                         f.gap(3.0);

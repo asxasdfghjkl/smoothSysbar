@@ -533,3 +533,5 @@ Gamepad = Pad
 A picture instead of the built-in icon = Obraz zamiast wbudowanej ikony
 Display name = Nazwa wyświetlana
 Icon = Ikona
+Show device names = Pokazuj nazwy urządzeń
+Off shows only the icon and the percentage = Wyłączenie pokazuje tylko ikonę i procent
