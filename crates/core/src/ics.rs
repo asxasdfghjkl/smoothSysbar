@@ -11,6 +11,98 @@ pub struct Event {
     pub all_day: bool,
 }
 
+fn google_feed(id: &str) -> String {
+    format!("https://calendar.google.com/calendar/ical/{}/public/basic.ics", crate::search::encode(id))
+}
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            out.push(u8::from_str_radix(s.get(i + 1..i + 3)?, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+fn b64_decode(s: &str) -> Option<String> {
+    let mut out = Vec::new();
+    let (mut buf, mut bits) = (0u32, 0u32);
+    for c in s.bytes() {
+        if c == b'=' {
+            break;
+        }
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        } as u32;
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
+            buf &= (1 << bits) - 1;
+        }
+    }
+    String::from_utf8(out).ok().filter(|s| !s.is_empty())
+}
+/// Calendar ID from a Google Calendar share or embed link (`?cid=` or `?src=`).
+fn google_id(url: &str) -> Option<String> {
+    let (host, rest) = url.strip_prefix("https://")?.split_once('/')?;
+    if !host.eq_ignore_ascii_case("calendar.google.com") {
+        return None;
+    }
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    if path.contains("/ical/") {
+        return None;
+    }
+    for pair in query.split('&') {
+        let Some((k, v)) = pair.split_once('=') else { continue };
+        if k == "cid" {
+            return percent_decode(v).and_then(|v| b64_decode(&v));
+        }
+        if k == "src" {
+            let decoded = percent_decode(v)?;
+            if decoded.contains('@') {
+                return Some(decoded);
+            }
+            return b64_decode(&decoded);
+        }
+    }
+    None
+}
+/// Turn a pasted calendar address or Google Calendar ID into an iCalendar feed address.
+/// Private Google calendars still need their secret `.ics` address.
+pub fn feed_url(input: &str) -> Option<String> {
+    let s = input.trim().trim_matches('"');
+    if s.is_empty() {
+        return None;
+    }
+    if let Some(rest) = s.strip_prefix("webcal://") {
+        return Some(format!("https://{rest}"));
+    }
+    if s.starts_with("https://") {
+        return Some(google_id(s).map_or_else(|| s.to_string(), |id| google_feed(&id)));
+    }
+    if s.starts_with("http://") {
+        return None;
+    }
+    let id = s.contains('@')
+        && !s.contains(char::is_whitespace)
+        && !s.starts_with('@')
+        && !s.ends_with('@')
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '@' | '.' | '_' | '-' | '+' | '#'));
+    id.then(|| google_feed(s))
+}
+
 #[derive(Default, Clone)]
 struct Raw<'a> {
     title: String,
@@ -474,6 +566,19 @@ mod tests {
         for bad in ["P1M", "PT", "P", "-PT1H", "PT1H5", "PTXH"] {
             assert_eq!(len(&format!("DTSTART:20261222T090000\r\nDURATION:{bad}")), [0], "{bad}");
         }
+    }
+    #[test]
+    fn calendar_addresses_and_google_ids() {
+        assert_eq!(feed_url(" webcal://example.com/a.ics ").as_deref(), Some("https://example.com/a.ics"));
+        let private = "https://calendar.google.com/calendar/ical/en.usa%23holiday%40group.v.calendar.google.com/private-abc/basic.ics";
+        assert_eq!(feed_url(private).as_deref(), Some(private));
+        assert_eq!(feed_url("foo@bar.com").as_deref(), Some("https://calendar.google.com/calendar/ical/foo%40bar.com/public/basic.ics"));
+        let from_id = "https://calendar.google.com/calendar/ical/foo%40bar.com/public/basic.ics";
+        assert_eq!(feed_url("https://calendar.google.com/calendar/u/0/r?cid=Zm9vQGJhci5jb20").as_deref(), Some(from_id));
+        assert_eq!(feed_url("https://calendar.google.com/calendar/embed?src=foo%40bar.com&ctz=Asia%2FTaipei").as_deref(), Some(from_id));
+        assert_eq!(feed_url("https://example.com/cal.ics").as_deref(), Some("https://example.com/cal.ics"));
+        assert_eq!(feed_url("http://example.com/cal.ics"), None);
+        assert_eq!(feed_url("not a calendar"), None);
     }
     #[test]
     fn garbage_is_harmless() {

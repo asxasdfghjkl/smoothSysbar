@@ -130,7 +130,15 @@ fn detail(st: &State, bar: &Bar, i: Island) -> String {
         Island::Battery => match &st.hub {
             None => tr("Battery Hub is not running").into(),
             Some(snap) => match snap.lowest(&st.cfg.battery.hidden) {
-                Some(d) => format!("{} {}%", crate::views::widgets::hub_name(st, d), d.reading().unwrap_or(0)),
+                Some(d) => {
+                    let name = crate::views::widgets::hub_name(st, d);
+                    let level = d.reading().unwrap_or(0);
+                    if name.is_empty() {
+                        format!("{level}%")
+                    } else {
+                        format!("{name} {level}%")
+                    }
+                }
                 None if snap.ordered(&st.cfg.battery.hidden).is_empty() => tr("No devices").into(),
                 None => tr("No readings").into(),
             },
@@ -517,9 +525,10 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                         }
                         None => f.icon(crate::views::widgets::hub_icon_glyph(&d.kind, choice), 16.0, if low { c.bad } else { c.dim }),
                     }
-                    f.gap(if st.cfg.battery.hide_names { 5.0 } else { 6.0 });
-                    if !st.cfg.battery.hide_names {
-                        f.text(crate::views::widgets::hub_name(st, d), 13.0, 600, col);
+                    let name = crate::views::widgets::hub_name(st, d);
+                    f.gap(if st.cfg.battery.hide_names || name.is_empty() { 5.0 } else { 6.0 });
+                    if !st.cfg.battery.hide_names && !name.is_empty() {
+                        f.text(name, 13.0, 600, col);
                         f.gap(6.0);
                     }
                     if d.charging {

@@ -1615,7 +1615,12 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
-            What::Home | What::Time => {
+            What::Home => {
+                self.st.day = self.st.today();
+                self.st.now = util::local_now();
+                self.st.tab = Tab::Overview;
+            }
+            What::Time => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
             }

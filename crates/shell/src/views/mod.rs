@@ -252,7 +252,7 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
         let mut st = State::new(Default::default(), look);
         let home = key(&st, &What::Home);
-        st.tab = Tab::Todo;
+        st.tab = Tab::Stash;
         let todo = key(&st, &What::Home);
         assert_eq!(change(&home, &todo), Change::Content);
         st.month = true;

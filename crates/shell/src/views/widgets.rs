@@ -582,8 +582,13 @@ fn kind_glyph(kind: &str) -> char {
 }
 
 /// The name a device shows: the custom one from the settings, else the one Battery Hub reports.
+/// A custom name made only of spaces hides the name for that device.
 pub fn hub_name<'a>(st: &'a State, d: &'a HubDevice) -> &'a str {
-    st.cfg.battery.names.get(&d.id).map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(d.name.as_str())
+    match st.cfg.battery.names.get(&d.id) {
+        Some(s) if !s.is_empty() && s.trim().is_empty() => "",
+        Some(s) if !s.trim().is_empty() => s.trim(),
+        _ => d.name.as_str(),
+    }
 }
 
 /// The built-in icon of a device: the chosen kind, or the one its kind calls for.
@@ -672,7 +677,10 @@ fn hub_row(ui: &mut Ui, r: Rect, d: &HubDevice) {
         }
     }
     top.cut_left(8.0);
-    ui.text(hub_name(st, d), top, 13.5, 600, if d.online { c.text } else { c.dim });
+    let name = hub_name(st, d);
+    if !name.is_empty() {
+        ui.text(name, top, 13.5, 600, if d.online { c.text } else { c.dim });
+    }
     let line = q.cut_top(14.0);
     let mut parts: Vec<String> = Vec::new();
     let conn = connection_name(&d.connection);
@@ -816,6 +824,31 @@ mod tests {
             st.players.push(Player { key, app: app.into(), playing: key == 1, can_play_pause: true, can_prev: false, can_next: false });
         }
         st
+    }
+
+    #[test]
+    fn battery_name_can_be_hidden_with_a_space() {
+        let mut st = example();
+        let d = HubDevice {
+            id: "d".into(),
+            name: "Mouse".into(),
+            level: Some(50),
+            charging: false,
+            online: true,
+            kind: "mouse".into(),
+            source: String::new(),
+            connection: String::new(),
+            approx: String::new(),
+            updated_at: 0,
+            low_battery: -1,
+        };
+        assert_eq!(hub_name(&st, &d), "Mouse");
+        st.cfg.battery.names.insert("d".into(), " ".into());
+        assert_eq!(hub_name(&st, &d), "");
+        st.cfg.battery.names.insert("d".into(), " My mouse ".into());
+        assert_eq!(hub_name(&st, &d), "My mouse");
+        st.cfg.battery.names.insert("d".into(), String::new());
+        assert_eq!(hub_name(&st, &d), "Mouse");
     }
 
     #[test]

@@ -446,7 +446,7 @@ fn rows(l: &mut List, p: Page) {
                     })),
                 );
             }
-            l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
+            l.field(tr("Add a calendar"), tr("Private .ics address, or a public Google Calendar link or ID"), Field::Calendar, "https://… or Google Calendar ID");
         }
         Page::Search => {
             l.section(tr("Start"));
@@ -634,8 +634,9 @@ fn rows(l: &mut List, p: Page) {
                             (false, _) => tr("Offline").to_string(),
                         };
                         let id = d.id.clone();
+                        let name = super::widgets::hub_name(st, d);
                         l.switch(
-                            super::widgets::hub_name(st, d),
+                            if name.is_empty() { d.name.as_str() } else { name },
                             &sub,
                             on,
                             Act::Set(Rc::new(move |c| {
@@ -647,7 +648,7 @@ fn rows(l: &mut List, p: Page) {
                             })),
                         );
                         let field = Field::DeviceName(d.id.clone());
-                        l.field(tr("Display name"), &d.name, field, &d.name);
+                        l.field(tr("Display name"), tr("Empty uses the device name; a space hides it"), field, &d.name);
                         let choice = cfg.battery.icons.get(&d.id).map(|s| s.as_str()).unwrap_or("");
                         let ctl = 5.0 * 34.0 + 4.0 * 4.0;
                         if let Some(q) = l.row(tr("Icon"), "", ctl) {

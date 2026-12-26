@@ -96,8 +96,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.month = true;
             What::Time
         }
-        "notes" => {
-            st.tab = Tab::Notes;
+        "notes" | "stash" => {
+            st.tab = if name == "stash" { Tab::Stash } else { Tab::Overview };
             What::Home
         }
         "start" => What::Start,

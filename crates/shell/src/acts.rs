@@ -737,10 +737,10 @@ impl App {
                 }
             }
             Field::Calendar => {
-                let url = text.replacen("webcal://", "https://", 1);
-                if url.starts_with("http://") {
+                let raw = text.trim().trim_matches('"');
+                if raw.starts_with("http://") {
                     self.say(tr("Only addresses that start with https:// work"), "");
-                } else if url.starts_with("https://") {
+                } else if let Some(url) = smooth_core::ics::feed_url(raw) {
                     clear(self);
                     self.set_field(None);
                     self.set(|c| {
@@ -748,6 +748,8 @@ impl App {
                             c.feeds.calendars.push(url)
                         }
                     });
+                } else {
+                    self.say(tr("Paste an https:// .ics address, a Google Calendar link or its ID"), "");
                 }
             }
             Field::Limits => {
@@ -785,7 +787,8 @@ impl App {
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
         let Some(f) = self.st.field.clone() else { return };
-        let t = self.st.draft(f.clone()).trim().to_string();
+        let raw = self.st.draft(f.clone()).to_string();
+        let t = raw.trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
@@ -795,13 +798,23 @@ impl App {
                 self.set(|c| c.feeds.github = name)
             }
             Field::BatteryExe => self.set(|c| c.battery.exe = t),
-            Field::DeviceName(id) => self.set(|c| {
-                if t.is_empty() {
-                    c.battery.names.remove(&id);
+            Field::DeviceName(id) => {
+                let value = if raw.is_empty() {
+                    None
+                } else if t.is_empty() {
+                    Some(" ".to_string())
                 } else {
-                    c.battery.names.insert(id, t);
-                }
-            }),
+                    Some(t)
+                };
+                self.set(move |c| match value {
+                    None => {
+                        c.battery.names.remove(&id);
+                    }
+                    Some(name) => {
+                        c.battery.names.insert(id, name);
+                    }
+                });
+            }
             Field::StartGroup(idx) if !t.is_empty() => {
                 let screen = self.screen_key(self.panel_monitor());
                 self.set(move |c| {
