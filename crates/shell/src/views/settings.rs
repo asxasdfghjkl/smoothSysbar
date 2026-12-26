@@ -197,18 +197,18 @@ impl List<'_, '_, '_> {
             self.ui.out.sprites.push(Sprite { key: key.clone(), r, draw: Drawn::IslandRow { name: title.into(), on, gear: page.is_some() }, magnify: false });
         }
         let ui = &mut *self.ui;
+        let ctl = if page.is_some() { 86.0 } else { 44.0 };
+        // Only the switch toggles the island; the rest of the row is the drag handle.
+        let row = ui.spot(rect(q.x, q.y, (q.w - ctl).max(0.0), q.h), title, 12.0, Act::None);
+        row.drag = draggable.then_some(key.clone());
         if let Some(p) = page {
             let gear = rect(q.right() - 80.0, q.cy() - 17.0, 34.0, 34.0);
             let g = ui.spot(gear, tr("Settings"), 17.0, Act::Open(What::Settings(p)));
             g.tip = Some(title.into());
-            let s = ui.spot(rect(q.x, q.y, q.w - 90.0, q.h), title, 12.0, toggle);
-            s.role = Role::Toggle(on);
-            s.drag = draggable.then_some(key);
-        } else {
-            let s = ui.spot(q, title, 12.0, toggle);
-            s.role = Role::Toggle(on);
-            s.drag = draggable.then_some(key);
         }
+        let toggle_r = rect(q.right() - 44.0, q.y, 44.0, q.h);
+        let s = ui.spot(toggle_r, title, 12.0, toggle);
+        s.role = Role::Toggle(on);
     }
     fn buttons(&mut self, title: &str, sub: &str, items: &[(&str, Act)]) {
         let widths: Vec<f32> = items.iter().map(|(l, _)| self.ui.p.measure(l, 13.0, 600) + 32.0).collect();

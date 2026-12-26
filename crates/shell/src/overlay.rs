@@ -61,6 +61,14 @@ pub fn panel_owner(w: &What) -> Option<Island> {
         _ => None,
     }
 }
+/// The island whose visibility keeps a floating panel anchored to its button. A floating Start
+/// belongs to the Apps island's Start button, even when the Home island is not on that screen.
+pub fn anchor_owner(bar: &Bar, w: &What) -> Option<Island> {
+    match w {
+        What::Start if bar.floating_panels => Some(Island::Apps),
+        _ => panel_owner(w),
+    }
+}
 pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_) | What::Switcher)
 }
@@ -384,7 +392,7 @@ impl Overlay {
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         // A panel whose island was switched off floats in the middle instead of disappearing.
-        let anchored = |w: &What| panel_owner(w).is_none_or(|i| places.iter().any(|p| p.0 == i));
+        let anchored = |w: &What| anchor_owner(bar, w).is_none_or(|i| places.iter().any(|p| p.0 == i));
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| in_the_middle(&p.what) == sheet && (grown.is_none() || !anchored(&p.what)));
         let apps = places.iter().find(|i| i.0 == Island::Apps && bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
@@ -910,5 +918,9 @@ mod tests {
         assert_eq!(panel_owner(&What::Home), Some(Island::Pill));
         assert_eq!(panel_owner(&What::Time), Some(Island::Status));
         assert_eq!(panel_owner(&What::Quick(Quick::Main)), Some(Island::Status));
+        assert_eq!(anchor_owner(&st.cfg.bar, &What::Start), Some(Island::Apps));
+        let mut fixed = st.cfg.bar.clone();
+        fixed.floating_panels = false;
+        assert_eq!(anchor_owner(&fixed, &What::Start), Some(Island::Pill));
     }
 }
