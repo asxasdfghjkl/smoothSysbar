@@ -1700,6 +1700,10 @@ impl App {
     }
     pub fn close_menu(&mut self) {
         if self.shown.menu.take().is_some() {
+            if matches!(self.st.field, Some(Field::StartGroup(_))) {
+                self.set_field(None);
+                self.st.drafts.retain(|f, _| !matches!(f, Field::StartGroup(_)));
+            }
             self.focus = None;
             self.dirty |= topic::VIEW;
         }

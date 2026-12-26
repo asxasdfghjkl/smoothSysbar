@@ -143,14 +143,31 @@ pub enum Drawn {
     Dot(Color),
     /// The mark of Start.
     Mark,
+    /// A pinned item in Start, icon and name together.
+    StartTile {
+        name: String,
+        pic: Option<Rc<Bitmap>>,
+    },
+    /// A small pinned item among the first four shown in a group frame.
+    MiniTile {
+        name: String,
+        pic: Option<Rc<Bitmap>>,
+    },
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
+        let same_pic = |a: &Option<Rc<Bitmap>>, b: &Option<Rc<Bitmap>>| match (a, b) {
+            (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
         match (self, o) {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::StartTile { name: a, pic: pa }, Drawn::StartTile { name: b, pic: pb }) => a == b && same_pic(pa, pb),
+            (Drawn::MiniTile { name: a, pic: pa }, Drawn::MiniTile { name: b, pic: pb }) => a == b && same_pic(pa, pb),
             _ => false,
         }
     }
@@ -393,7 +410,8 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }
 
-pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
+pub fn draw_sprite(p: &Painter, st: &State, d: &Drawn, r: Rect) {
+    let c = &st.pal;
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
@@ -404,6 +422,21 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
                 let s = r.h * 0.285;
                 let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
                 p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
+            }
+        }
+        Drawn::StartTile { name, pic } => {
+            let icon = rect(r.cx() - 20.0, r.y + 12.0, 40.0, 40.0);
+            match pic {
+                Some(b) => p.image_fit(b, icon, 1.0),
+                None => letter(p, c, name, icon),
+            }
+            p.text(name, rect(r.x + 5.0, r.bottom() - 28.0, r.w - 10.0, 20.0), Ui::style(12.0, 400, c.text, Align::Center));
+        }
+        Drawn::MiniTile { name, pic } => {
+            let q = r.inset(2.0, 2.0);
+            match pic {
+                Some(b) => p.image_fit(b, q, 1.0),
+                None => letter(p, c, name, q),
             }
         }
     }

@@ -361,6 +361,7 @@ Group {} = Grupa {}
 Group name = Nazwa grupy
 Drag items here = Przeciągnij elementy tutaj
 Remove group = Usuń grupę
+Rename group = Zmień nazwę grupy
 Right-click an app to pin it here = Kliknij aplikację prawym przyciskiem, żeby ją tu przypiąć
 Recent = Ostatnie
 All apps = Wszystkie aplikacje

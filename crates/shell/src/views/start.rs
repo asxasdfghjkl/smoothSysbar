@@ -1,9 +1,12 @@
 //! Start and search are one panel: typing turns the first into the second.
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::{Bitmap, Painter};
+use smooth_core::color::Color;
 use smooth_core::config::{Bar, StartGroup};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
+use std::rc::Rc;
 
 const PAD: f32 = 18.0;
 const COLS: usize = 6;
@@ -13,9 +16,16 @@ const ROW: f32 = 50.0;
 /// The card next to the results: its picture, names and button, and a line for everything else that can be done.
 const CARD: f32 = 198.0;
 const LINE: f32 = 34.0;
-const GROUP_HEAD: f32 = 36.0;
-const GROUP_GAP: f32 = 6.0;
-const EMPTY_GROUP: f32 = 56.0;
+const GRID_GAP: f32 = 8.0;
+/// A group frame in the pinned grid: glass picture on top, its name underneath.
+const FRAME_H: f32 = 64.0;
+/// Popup grid of one group.
+const POP_COLS: usize = 4;
+const POP_TILE: f32 = 92.0;
+const POP_PAD: f32 = 14.0;
+const POP_HEAD: f32 = 34.0;
+const POP_GAP: f32 = 8.0;
+const POP_EMPTY: f32 = 52.0;
 /// Prefix of a group's drop zone in `Spot::drag`.
 pub const GROUP_DRAG: &str = "start-group:";
 
@@ -46,20 +56,13 @@ pub fn pinned(st: &State, bar: &Bar) -> Vec<String> {
 fn rows(n: usize) -> f32 {
     n.div_ceil(COLS) as f32
 }
-fn body_height(items: &[String], empty: f32) -> f32 {
-    if items.is_empty() {
-        empty
-    } else {
-        rows(items.len()) * TILE
-    }
-}
-/// The full height of the Pinned section, group headers and gaps included.
+/// The full height of the Pinned section, group frames included.
 fn pinned_height(st: &State, bar: &Bar) -> f32 {
     let all = groups(st, bar);
     let Some((first, rest)) = all.split_first() else { return 0.0 };
-    let mut h = 30.0 + body_height(&first.items, TILE);
-    for g in rest {
-        h += GROUP_HEAD + body_height(&g.items, EMPTY_GROUP) + GROUP_GAP;
+    let mut h = 30.0 + if first.items.is_empty() { 1.0 } else { rows(first.items.len()) } * TILE;
+    if !rest.is_empty() {
+        h += GRID_GAP + rows(rest.len()) * TILE;
     }
     h
 }
@@ -150,29 +153,122 @@ fn recent(st: &State) -> usize {
     }
 }
 
-fn tile(ui: &mut Ui, r: Rect, id: &str, drag: bool) {
+/// Shorten a label that would run over its width.
+fn fit(p: &Painter, s: &str, size: f32, weight: u16, w: f32) -> String {
+    if p.measure(s, size, weight) <= w {
+        return s.into();
+    }
+    let mut out = String::new();
+    for ch in s.chars() {
+        let mut next = out.clone();
+        next.push(ch);
+        next.push('…');
+        if p.measure(&next, size, weight) > w {
+            break;
+        }
+        out.push(ch);
+    }
+    if out.is_empty() {
+        "…".into()
+    } else {
+        out + "…"
+    }
+}
+
+/// Name, icon and actions of one pinned item (an app or a pinned folder).
+fn item_info(st: &State, bar: &Bar, id: &str) -> (String, IconRef, Act, Act) {
     if let Some(path) = id.strip_prefix(smooth_core::config::FOLDER_PIN) {
         let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| path.to_string());
-        let q = r.inset(4.0, 3.0);
-        let s = ui.spot(q, &name, 16.0, Act::Url(path.into()));
-        s.alt = Act::Open(What::Menu(Menu::StartFolder(path.into())));
-        if drag {
-            s.drag = Some(id.to_string());
-        }
-        ui.picture(&IconRef::File(path.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
-        ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
-        return;
+        return (name, IconRef::File(path.into()), Act::Url(path.into()), Act::Open(What::Menu(Menu::StartFolder(path.into()))));
     }
-    let name = ui.st.app_name(id);
+    let key = bar.icons.get(id).map_or(id, |s| s.as_str());
+    (st.app_name(id), IconRef::App(key.into()), Act::Launch(id.into()), Act::Open(What::Menu(Menu::StartApp(id.into()))))
+}
+fn icon_pic(st: &State, icon: &IconRef) -> Option<Rc<Bitmap>> {
+    match icon {
+        IconRef::App(k) | IconRef::File(k) => st.icon(k),
+        IconRef::Glyph(_) => None,
+    }
+}
+
+/// A full pinned tile (an app or a pinned folder); its picture is a sprite, so it can follow
+/// the pointer and glide to its place while the layout changes.
+fn tile(ui: &mut Ui, r: Rect, id: &str, drag: bool) {
     let q = r.inset(4.0, 3.0);
-    let s = ui.spot(q, &name, 16.0, Act::Launch(id.into()));
-    s.alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
+    let (name, icon, act, alt) = item_info(ui.st, ui.bar, id);
+    let s = ui.spot(q, &name, 16.0, act);
+    s.alt = alt;
+    s.tip = Some(name.clone());
     if drag {
         s.drag = Some(id.to_string());
     }
-    let key = ui.bar.icons.get(id).map_or(id, |s| s.as_str());
-    ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
-    ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+    let pic = icon_pic(ui.st, &icon);
+    ui.out.sprites.push(Sprite { key: id.to_string(), r: q, draw: Drawn::StartTile { name, pic }, magnify: false });
+}
+
+/// A group in the pinned grid: a translucent glass frame with the first four items inside.
+/// Clicking the frame opens its popup; clicking one of the preview icons launches it directly.
+fn group_card(ui: &mut Ui, r: Rect, idx: usize, g: &StartGroup) {
+    let (st, c) = (ui.st, ui.c);
+    let card = r.inset(4.0, 3.0);
+    let frame = rect(card.x + 2.0, card.y, card.w - 4.0, FRAME_H);
+    let name = if g.name.is_empty() { tr("Group") } else { g.name.as_str() };
+
+    // Frosted glass: a translucent white gradient with a fine rim, light on top.
+    let (top, mid, low, rim) = if c.dark {
+        (Color::WHITE.alpha(0.20), Color::WHITE.alpha(0.08), Color::WHITE.alpha(0.045), Color::WHITE.alpha(0.26))
+    } else {
+        (Color::WHITE.alpha(0.82), Color::WHITE.alpha(0.55), Color::WHITE.alpha(0.38), Color::WHITE.alpha(0.92))
+    };
+    ui.p.fill_gradient(frame, 17.0, &[(0.0, top), (0.55, mid), (1.0, low)], false);
+    ui.p.stroke(frame, 17.0, 1.0, rim);
+    ui.p.stroke(frame.inset(2.0, 2.0), 15.0, 0.8, if c.dark { Color::WHITE.alpha(0.06) } else { Color::WHITE.alpha(0.34) });
+
+    let open = Act::Open(What::Menu(Menu::StartGroup(idx)));
+    let s = ui.spot(r, name, 16.0, open);
+    s.tip = Some(name.to_string());
+    s.drag = Some(format!("{GROUP_DRAG}{idx}"));
+
+    let preview: Vec<&String> = g.items.iter().take(4).collect();
+    let slots = preview_slots(frame, preview.len());
+    if preview.is_empty() {
+        ui.p.icon(g::FOLDER, frame.center(28.0, 26.0), 22.0, c.faint);
+    }
+    for (id, slot) in preview.iter().zip(slots) {
+        let (item, icon, act, alt) = item_info(st, ui.bar, id);
+        let sp = ui.spot(slot, &item, 8.0, act);
+        sp.alt = alt;
+        sp.tip = Some(item.clone());
+        sp.drag = Some((*id).clone());
+        let pic = icon_pic(st, &icon);
+        ui.out.sprites.push(Sprite { key: (*id).clone(), r: slot, draw: Drawn::MiniTile { name: item, pic }, magnify: false });
+    }
+
+    let label = rect(card.x, frame.bottom() + 2.0, card.w, 20.0);
+    ui.center(&fit(ui.p, name, 11.5, 500, label.w), label, 11.5, 500, c.text);
+}
+
+/// Up to four preview slots inside a group frame, laid out in a neat 2×2.
+fn preview_slots(frame: Rect, n: usize) -> Vec<Rect> {
+    let a = frame.inset(6.0, 6.0);
+    match n {
+        0 => vec![],
+        1 => vec![a.center(34.0, 30.0)],
+        _ => {
+            let gx = 4.0;
+            let gy = 4.0;
+            let cw = (a.w - gx) / 2.0;
+            let ch = (a.h - gy) / 2.0;
+            let cell = |col: usize, row: usize| rect(a.x + col as f32 * (cw + gx), a.y + row as f32 * (ch + gy), cw, ch);
+            if n == 2 {
+                vec![rect(a.x, a.cy() - ch / 2.0, cw, ch), rect(a.x + cw + gx, a.cy() - ch / 2.0, cw, ch)]
+            } else if n == 3 {
+                vec![cell(0, 0), cell(1, 0), rect(a.cx() - cw / 2.0, a.y + ch + gy, cw, ch)]
+            } else {
+                vec![cell(0, 0), cell(1, 0), cell(0, 1), cell(1, 1)]
+            }
+        }
+    }
 }
 
 pub fn body(ui: &mut Ui) {
@@ -192,35 +288,14 @@ pub fn body(ui: &mut Ui) {
             tile(ui, r, id, true);
         }
     }
-    for (idx, g) in rest.iter().enumerate() {
-        let zone = rect(a.x, a.y, a.w, GROUP_HEAD + body_height(&g.items, EMPTY_GROUP));
-        let s = ui.spot(zone, "", 0.0, Act::None);
-        s.glow = None;
-        s.drag = Some(format!("{GROUP_DRAG}{}", idx + 1));
-        let mut h = a.cut_top(GROUP_HEAD);
-        if st.field == Some(Field::StartGroup(idx)) {
-            let r = rect(h.x + 4.0, h.y + 3.0, (h.w - 42.0).max(60.0), GROUP_HEAD - 6.0);
-            ui.field(r, Field::StartGroup(idx), tr("Group name"), None, 13.0);
-        } else {
-            let title = if g.name.is_empty() { tr("Group") } else { g.name.as_str() };
-            let r = h.inset(6.0, 0.0);
-            let r = rect(r.x, r.y, (r.w - 34.0).max(20.0), r.h);
-            let s = ui.spot(r, title, 10.0, Act::StartGroupEdit(idx));
-            s.tip = Some(title.to_string());
-            ui.text(title, r, 13.0, 600, c.dim);
-        }
-        let del = h.cut_right(30.0).center(26.0, 26.0);
-        let s = ui.icon_button(del, g::CLOSE, tr("Remove group"), Act::StartGroupDelete(idx));
-        s.tip = Some(tr("Remove group").into());
-        if g.items.is_empty() {
-            ui.center(tr("Drag items here"), a.cut_top(EMPTY_GROUP).inset(6.0, 0.0), 12.0, 400, c.faint);
-        }
-        for row in g.items.chunks(COLS) {
-            for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-                tile(ui, r, id, true);
+    if !rest.is_empty() {
+        a.cut_top(GRID_GAP);
+        let cards: Vec<(usize, &StartGroup)> = rest.iter().enumerate().map(|(i, g)| (i + 1, g)).collect();
+        for row in cards.chunks(COLS) {
+            for ((idx, g), r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+                group_card(ui, r, *idx, g);
             }
         }
-        a.cut_top(GROUP_GAP);
     }
     if recent(st) > 0 {
         ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
@@ -242,6 +317,56 @@ pub fn body(ui: &mut Ui) {
     for row in listed(st).chunks(COLS) {
         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
             tile(ui, r, &app.id, false);
+        }
+    }
+}
+
+/// Size of a group's popup: its grid of items under a header.
+pub fn group_menu_size(st: &State, bar: &Bar, idx: usize) -> (f32, f32) {
+    let n = groups(st, bar).get(idx).map_or(0, |g| g.items.len());
+    let body = if n == 0 { POP_EMPTY } else { n.div_ceil(POP_COLS) as f32 * POP_TILE };
+    (POP_COLS as f32 * POP_TILE + 2.0 * POP_PAD, POP_PAD + POP_HEAD + POP_GAP + body + POP_PAD)
+}
+
+/// Draw one group's popup: rename and remove controls, then every item as a tile.
+pub fn group_menu_draw(ui: &mut Ui, idx: usize) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area().inset(POP_PAD, POP_PAD);
+    let mut head = a.cut_top(POP_HEAD);
+    let del = head.cut_right(28.0).center(26.0, 26.0);
+    let s = ui.icon_button(del, g::CLOSE, tr("Remove group"), Act::StartGroupDelete(idx));
+    s.tip = Some(tr("Remove group").into());
+    head.cut_right(4.0);
+    let edit = head.cut_right(28.0).center(26.0, 26.0);
+    let s = ui.icon_button(edit, g::EDIT, tr("Rename group"), Act::StartGroupEdit(idx));
+    s.tip = Some(tr("Rename group").into());
+    head.cut_right(4.0);
+
+    let groups = groups(st, ui.bar);
+    let g = groups.get(idx);
+    if st.field == Some(Field::StartGroup(idx)) {
+        let r = rect(head.x, head.y + 3.0, head.w, POP_HEAD - 6.0);
+        ui.field(r, Field::StartGroup(idx), tr("Group name"), None, 13.0);
+    } else {
+        let name = g.filter(|g| !g.name.is_empty()).map_or(tr("Group"), |g| g.name.as_str());
+        ui.text(name, head.inset(4.0, 0.0), 14.0, 600, c.text);
+    }
+    a.cut_top(POP_GAP);
+    let items = g.map(|g| g.items.as_slice()).unwrap_or(&[]);
+    if items.is_empty() {
+        ui.center(tr("Drag items here"), rect(a.x, a.y, a.w, POP_EMPTY), 12.5, 400, c.faint);
+        return;
+    }
+    for row in items.chunks(POP_COLS) {
+        for (id, r) in row.iter().zip(a.cut_top(POP_TILE).columns(POP_COLS, 0.0)) {
+            let q = r.inset(2.0, 2.0);
+            let (name, icon, act, alt) = item_info(st, ui.bar, id);
+            let s = ui.spot(q, &name, 13.0, act);
+            s.alt = alt;
+            s.tip = Some(name.clone());
+            ui.picture(&icon, rect(q.cx() - 18.0, q.y + 8.0, 36.0, 36.0));
+            let label = rect(q.x + 2.0, q.y + 50.0, q.w - 4.0, 18.0);
+            ui.center(&fit(ui.p, &name, 11.5, 400, label.w), label, 11.5, 400, c.text);
         }
     }
 }
@@ -359,5 +484,16 @@ mod tests {
         assert_eq!(drop_spot(&gs, "a", &tiles, &zones, 250.0, 260.0), Some((1, 2)));
         // Dropping on itself does nothing.
         assert_eq!(drop_spot(&gs, "d", &tiles, &zones, 20.0, 210.0), None);
+    }
+
+    #[test]
+    fn group_previews_fit_four_slots_inside_the_frame() {
+        let frame = rect(0.0, 0.0, 80.0, 64.0);
+        let slots = preview_slots(frame, 4);
+        assert_eq!(slots.len(), 4);
+        assert!(slots.iter().all(|s| frame.contains(s.x, s.y) && frame.contains(s.right() - 0.1, s.bottom() - 0.1)));
+        assert!(slots[0].x < slots[1].x && slots[0].y < slots[2].y);
+        assert_eq!(preview_slots(frame, 1).len(), 1);
+        assert_eq!(preview_slots(frame, 3).len(), 3);
     }
 }

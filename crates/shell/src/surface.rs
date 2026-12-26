@@ -66,6 +66,11 @@ struct Body {
     total: f32,
     scroll: f32,
     out: Out,
+    /// Pictures in the list that keep their identity between redraws.
+    sprite_host: ContainerVisual,
+    sprites: HashMap<String, Live>,
+    /// The one following the pointer while it is dragged.
+    pub held: Option<String>,
 }
 
 impl Body {
@@ -81,12 +86,30 @@ impl Body {
         clip.Children()?.InsertAtTop(&scroller)?;
         let hover = Frame::new(cx.gfx, (a.w, total * k), 0.0, cx.st.pal.glow)?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
+        let sprite_host = c.CreateContainerVisual()?;
+        scroller.Children()?.InsertAtTop(&sprite_host)?;
         let thumb = c.CreateSpriteVisual()?;
         thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.st.pal.faint))?)?;
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body {
+            clip,
+            scroller,
+            strips: BTreeMap::new(),
+            hover,
+            ring: None,
+            focus: None,
+            caret: None,
+            thumb,
+            area,
+            total,
+            scroll: 0.0,
+            out: Out::default(),
+            sprite_host,
+            sprites: HashMap::new(),
+            held: None,
+        })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -158,6 +181,75 @@ impl Body {
                     kids.Remove(&c.visual)?;
                 }
             }
+        }
+        self.sync_sprites(cx)?;
+        Ok(())
+    }
+    /// Match the pictures in the list with what the view declared, so that tiles glide
+    /// between places while their group or order changes.
+    fn sync_sprites(&mut self, cx: &Cx) -> Result<()> {
+        let k = cx.scale;
+        let kids = self.sprite_host.Children()?;
+        let list = std::mem::take(&mut self.out.sprites);
+        let first = self.sprites.is_empty();
+        let mut old = std::mem::take(&mut self.sprites);
+        for s in &list {
+            let r = px(s.r, k);
+            let was = old.remove(&s.key);
+            let fresh = was.is_none();
+            let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None });
+            if live.pic.is_none() {
+                let (holder, l) = (cx.gfx.compositor.CreateContainerVisual()?, cx.gfx.layer()?);
+                holder.Children()?.InsertAtTop(&l.visual)?;
+                kids.InsertAtTop(&holder)?;
+                live.pic = Some((holder, l));
+            }
+            let held = self.held.as_deref() == Some(&s.key);
+            if !held {
+                let changed = live.sprite.draw != s.draw || live.sprite.r.w != s.r.w || live.sprite.r.h != s.r.h;
+                if fresh || changed || live.pic.as_ref().is_some_and(|(_, l)| l.stale()) {
+                    let (_, l) = live.pic.as_ref().unwrap();
+                    l.paint(s.r.w, s.r.h, k, |p| {
+                        let a = p.area();
+                        draw_sprite(p, cx.st, &s.draw, a)
+                    })?;
+                    l.stretch()?;
+                    let (holder, _) = live.pic.as_ref().unwrap();
+                    l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
+                    holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
+                }
+                if fresh {
+                    let (holder, _) = live.pic.as_ref().unwrap();
+                    holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: r.h / 2.0, Z: 0.0 })?;
+                    if !first {
+                        fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                        scale(&live.pic.as_ref().unwrap().1.visual, Some(0.35), 1.0, cx.motion.bounce(), Duration::ZERO)?;
+                    }
+                }
+                let (holder, _) = live.pic.as_ref().unwrap();
+                glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
+                live.sprite = s.clone();
+            }
+            self.sprites.insert(s.key.clone(), live);
+        }
+        for (key, l) in old {
+            // A dragged tile stays under the pointer even when its new group preview
+            // does not show it (for example after the fourth item).
+            if self.held.as_deref() == Some(key.as_str()) {
+                self.sprites.insert(key, l);
+                continue;
+            }
+            if let Some((holder, _)) = l.pic {
+                let _ = kids.Remove(&holder);
+            }
+        }
+        self.out.sprites = list;
+        Ok(())
+    }
+    /// Put a held list picture under the pointer. Coordinates are in the list's own space.
+    pub fn carry(&self, key: &str, x: f32, y: f32, k: f32) -> Result<()> {
+        if let Some((l, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
+            glide(&l.0, ((x - s.r.w / 2.0) * k).round(), ((y - s.r.h / 2.0) * k).round(), None)?;
         }
         Ok(())
     }
@@ -481,7 +573,7 @@ impl Page {
                         let more = if s.magnify { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
                             let a = p.area();
-                            draw_sprite(p, &cx.st.pal, &s.draw, a)
+                            draw_sprite(p, cx.st, &s.draw, a)
                         })?;
                         l.stretch()?;
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
@@ -532,6 +624,19 @@ impl Page {
             glide(&l.0, ((x - s.r.w / 2.0) * k).round(), (s.r.y * k).round(), None)?;
         }
         Ok(())
+    }
+    /// A tile in the scrolled list follows the pointer while it is dragged.
+    pub fn drag_body_item(&mut self, key: &str, x: f32, y: f32, k: f32) -> Result<()> {
+        let Some(b) = self.body.as_mut() else { return Ok(()) };
+        b.held = Some(key.to_string());
+        let (bx, by) = (x - b.area.x, y - b.area.y + b.scroll);
+        b.carry(key, bx, by, k)
+    }
+    /// The pointer let go of the tile in the list.
+    pub fn release_body_item(&mut self) {
+        if let Some(b) = self.body.as_mut() {
+            b.held = None;
+        }
     }
 
     /// The side of a picture that is towards the edge of the screen.

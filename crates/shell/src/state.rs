@@ -65,6 +65,8 @@ pub enum Menu {
     StartApp(String),
     /// A folder pinned to Start.
     StartFolder(String),
+    /// The popup of a group of pinned items in Start.
+    StartGroup(usize),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),

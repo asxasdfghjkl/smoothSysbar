@@ -28,7 +28,8 @@ pub struct At {
 impl App {
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
-        if at.slot == Slot::Menu {
+        let keep_menu = matches!(&a, Act::Field(Field::StartGroup(_)) | Act::StartGroupEdit(_));
+        if at.slot == Slot::Menu && !keep_menu {
             self.close_menu();
         }
         match a {

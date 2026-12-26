@@ -41,7 +41,7 @@ pub enum Grab {
     /// A tray icon being moved along the System tray island.
     Tray(String, isize),
     /// A pinned item being moved between Start's pinned groups.
-    StartPin(String, Slot),
+    StartPin(String, Slot, isize),
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -143,7 +143,7 @@ impl App {
                         let (slot, place) = (*slot, *place);
                         self.hide_tip();
                         self.feel(n, slot, place, None);
-                        self.grab = Grab::StartPin(key, slot);
+                        self.grab = Grab::StartPin(key, slot, h);
                         self.drag_start_pin(n, slot, x, y);
                     }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
@@ -181,7 +181,7 @@ impl App {
             }
             Grab::App(..) => self.drag_app(n, x),
             Grab::Tray(..) => self.drag_tray(n, x),
-            Grab::StartPin(_, slot) => {
+            Grab::StartPin(_, slot, _) => {
                 let slot = *slot;
                 self.drag_start_pin(n, slot, x, y);
             }
@@ -483,7 +483,7 @@ impl App {
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
             Grab::Tray(..) => self.drop_tray(n),
-            Grab::StartPin(..) => self.drop_start_pin(),
+            Grab::StartPin(_, slot, _) => self.drop_start_pin(n, slot),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -517,7 +517,11 @@ impl App {
                     self.drop_tray(n);
                 }
             }
-            Grab::StartPin(..) => self.drop_start_pin(),
+            Grab::StartPin(_, slot, win) => {
+                if let Some(n) = self.index(win) {
+                    self.drop_start_pin(n, slot);
+                }
+            }
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -673,7 +677,8 @@ impl App {
         self.dirty |= topic::VIEW;
     }
 
-    fn drop_start_pin(&mut self) {
+    fn drop_start_pin(&mut self, n: usize, slot: Slot) {
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.page.release_body_item());
         self.dirty |= topic::VIEW;
     }
     fn drag_start_pin(&mut self, n: usize, slot: Slot, x: f32, y: f32) {
@@ -681,6 +686,12 @@ impl App {
         let id = id.clone();
         let Some(s) = self.screens[n].surface(slot) else { return };
         let (lx, ly) = (x - s.rect.x, y - s.rect.y);
+        // The tile itself follows the pointer while the list below makes room.
+        let scale = self.screens[n].scale;
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| {
+            let _ = s.page.drag_body_item(&id, lx, ly, scale);
+        });
+        let Some(s) = self.screens[n].surface(slot) else { return };
         let groups_now = crate::views::start::groups(&self.st, self.screens[n].bar_for(&self.st));
         let mut tiles: Vec<(usize, String, Rect)> = vec![];
         let mut zones: Vec<(usize, Rect)> = vec![];
@@ -810,7 +821,8 @@ impl App {
         if c.is_control() || win::held(VK_CONTROL) && !win::held(VK_MENU) {
             return;
         }
-        if self.shown.menu.is_some() {
+        let renaming = matches!(self.st.field, Some(Field::StartGroup(_))) && self.shown.menu.as_ref().is_some_and(|p| matches!(p.what, What::Menu(Menu::StartGroup(_))));
+        if self.shown.menu.is_some() && !renaming {
             return;
         }
         if self.st.field.is_none() {
@@ -846,8 +858,14 @@ impl App {
             return;
         }
         let menu = self.shown.menu.is_some();
+        let group = |p: &Option<crate::overlay::Panel>| p.as_ref().is_some_and(|p| matches!(p.what, What::Menu(Menu::StartGroup(_))));
+        let renaming = group(&self.shown.menu) && matches!(self.st.field, Some(Field::StartGroup(_)));
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
         match k {
+            VK_ESCAPE if renaming => {
+                self.set_field(None);
+                return;
+            }
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field.clone() {
