@@ -44,7 +44,7 @@ pub enum Grab {
     /// A pinned item being moved between Start's pinned groups.
     StartPin(String, Slot, isize),
     /// An island being moved up or down in Settings → Bar → Islands.
-    IslandRow(String, Slot),
+    IslandRow(String, Slot, isize),
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -146,8 +146,8 @@ impl App {
                         let (slot, place) = (*slot, *place);
                         self.hide_tip();
                         self.feel(n, slot, place, None);
-                        self.grab = Grab::IslandRow(key.clone(), slot);
-                        self.drag_setting_island(n, slot, y, &key);
+                        self.grab = Grab::IslandRow(key.clone(), slot, h);
+                        self.drag_setting_island(n, slot, x, y, &key);
                     }
                     (slot, Some(key)) if far > APP_DRAG && self.panel() == Some(&What::Start) => {
                         let (slot, place) = (*slot, *place);
@@ -218,9 +218,9 @@ impl App {
                 let slot = *slot;
                 self.drag_start_pin(n, slot, x, y);
             }
-            Grab::IslandRow(key, slot) => {
+            Grab::IslandRow(key, slot, _) => {
                 let (key, slot) = (key.clone(), *slot);
-                self.drag_setting_island(n, slot, y, &key);
+                self.drag_setting_island(n, slot, x, y, &key);
             }
             Grab::Island(i) => {
                 let i = *i;
@@ -530,7 +530,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::IslandRow(..) => {}
+            Grab::IslandRow(_, slot, _) => self.drop_setting_island(n, slot),
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -576,7 +576,11 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::IslandRow(..) => {}
+            Grab::IslandRow(_, slot, win) => {
+                if let Some(n) = self.index(win) {
+                    self.drop_setting_island(n, slot);
+                }
+            }
             Grab::Window => {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
@@ -677,10 +681,17 @@ impl App {
             self.set(|c| c.bar_for_mut(&key).pins = Some(pins));
         }
     }
-    fn drag_setting_island(&mut self, n: usize, slot: Slot, y: f32, key: &str) {
-        let entries: Vec<(String, f32)> = {
+    fn drop_setting_island(&mut self, n: usize, slot: Slot) {
+        self.st.dragging = None;
+        self.st.drag_at = None;
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.page.held = None);
+        self.dirty |= topic::VIEW;
+    }
+    fn drag_setting_island(&mut self, n: usize, slot: Slot, x: f32, y: f32, key: &str) {
+        let (entries, at, scale) = {
             let Some(s) = self.screens[n].surface(slot) else { return };
-            s.page
+            let entries: Vec<(String, f32)> = s
+                .page
                 .order()
                 .into_iter()
                 .filter_map(|p| {
@@ -689,8 +700,16 @@ impl App {
                     let r = s.page.place(p)?.offset(s.rect.x, s.rect.y);
                     Some((k, r.cy()))
                 })
-                .collect()
+                .collect();
+            (entries, (x - s.rect.x, y - s.rect.y), self.screens[n].scale)
         };
+        self.st.dragging = Some(key.to_string());
+        self.st.drag_at = Some(at);
+        self.dirty |= topic::VIEW;
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| {
+            s.page.held = Some(crate::views::settings::ISLAND_GHOST.to_string());
+            let _ = s.page.carry_at(crate::views::settings::ISLAND_GHOST, at.0, at.1, scale);
+        });
         let centres: Vec<f32> = entries.iter().map(|e| e.1).collect();
         let Some(from) = entries.iter().position(|e| e.0 == key) else { return };
         let to = drop_index(&centres, from, y);

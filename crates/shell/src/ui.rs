@@ -157,6 +157,12 @@ pub enum Drawn {
     },
     /// Where the dragged pinned item would land.
     Placeholder,
+    /// One island row in Settings → Bar → Islands, with its switch and optional gear.
+    IslandRow {
+        name: String,
+        on: bool,
+        gear: bool,
+    },
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -176,6 +182,7 @@ impl PartialEq for Drawn {
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
             (Drawn::Placeholder, Drawn::Placeholder) => true,
+            (Drawn::IslandRow { name: a, on: oa, gear: ga }, Drawn::IslandRow { name: b, on: ob, gear: gb }) => a == b && oa == ob && ga == gb,
             (Drawn::StartTile { name: a, pic: pa }, Drawn::StartTile { name: b, pic: pb }) => a == b && same_pic(pa, pb),
             (Drawn::GroupCard { name: a, previews: pa, empty: ea, hot: ha }, Drawn::GroupCard { name: b, previews: pb, empty: eb, hot: hb }) => {
                 a == b && ea == eb && ha == hb && pa.len() == pb.len() && pa.iter().zip(pb).all(|(a, b)| same_preview(a, b))
@@ -480,6 +487,19 @@ pub fn draw_sprite(p: &Painter, st: &State, d: &Drawn, r: Rect) {
             let q = (r.w.min(r.h) * 0.24).clamp(8.0, 18.0);
             p.fill_gradient(r, q, &[(0.0, c.accent.alpha(0.22)), (1.0, c.accent.alpha(0.08))], false);
             p.stroke(r, q, 1.6, c.accent.alpha(0.62));
+        }
+        Drawn::IslandRow { name, on, gear } => {
+            p.fill(r, 14.0, c.card);
+            let q = r.inset(16.0, 0.0);
+            let ctl = if *gear { 86.0 } else { 44.0 };
+            p.text(name, rect(q.x, q.y, (q.w - ctl - 14.0).max(0.0), q.h), Ui::style(13.5, 400, c.text, Align::Left));
+            let t = rect(q.right() - 42.0, q.cy() - 12.0, 42.0, 24.0);
+            p.fill(t, 12.0, if *on { c.accent } else { c.track });
+            let x = if *on { t.right() - 12.0 } else { t.x + 12.0 };
+            p.circle(x, t.cy(), 8.5, if *on { c.on_accent } else { c.dim });
+            if *gear {
+                p.icon(g::SETTINGS, rect(q.right() - 80.0, q.cy() - 17.0, 34.0, 34.0), 15.0, c.dim);
+            }
         }
     }
 }

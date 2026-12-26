@@ -16,6 +16,9 @@ pub const H: f32 = 620.0;
 const NAV: f32 = 216.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
+const ISLAND_ROW_H: f32 = 44.0;
+const ISLAND_PLACEHOLDER: &str = "settings-island-placeholder";
+pub const ISLAND_GHOST: &str = "settings-island-ghost";
 
 fn page(p: Page) -> (char, &'static str) {
     match p {
@@ -91,6 +94,18 @@ pub fn draw(ui: &mut Ui, p: Page) {
         rows(&mut l, p);
         1e5 - l.a.h
     };
+    if let (Some(key), Some((x, y))) = (ui.st.dragging.as_deref(), ui.st.drag_at) {
+        if let Some(i) = parse_island_drag_key(key) {
+            let on = ui.st.bar_at(monitor).order.contains(&i);
+            let gear = island_settings_page(i).is_some();
+            ui.out.sprites.push(Sprite {
+                key: ISLAND_GHOST.into(),
+                r: rect(x - a.w / 2.0, y - ISLAND_ROW_H / 2.0, a.w, ISLAND_ROW_H),
+                draw: Drawn::IslandRow { name: island_name(i).into(), on, gear },
+                magnify: false,
+            });
+        }
+    }
     ui.out.body = Some((a, h + 12.0));
 }
 
@@ -164,21 +179,35 @@ impl List<'_, '_, '_> {
         self.ui.segments(r, items);
         self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
     }
-    /// An island's switch, with a gear for its own settings when it has some.
-    fn island(&mut self, title: &str, on: bool, toggle: Act, page: Option<Page>, drag: Option<String>) {
-        let ctl = if page.is_some() { 86.0 } else { 44.0 };
-        let Some(q) = self.row(title, "", ctl) else { return };
+    /// An island's switch, with a gear for its own settings when it has some. The row is a sprite
+    /// so other rows glide when it is dragged; while this one is dragged, a placeholder marks
+    /// where it will land and the row follows the pointer as `ISLAND_GHOST` on the page above.
+    fn island(&mut self, i: Island, on: bool, toggle: Act, page: Option<Page>, draggable: bool) {
+        let title = island_name(i);
+        let r = self.a.cut_top(50.0).inset(0.0, 3.0);
+        if self.dry {
+            return;
+        }
+        let q = r.inset(ROW_PAD, 0.0);
+        let key = island_drag_key(i);
+        let dragged = self.ui.st.dragging.as_deref() == Some(key.as_str());
+        if dragged {
+            self.ui.out.sprites.push(Sprite { key: ISLAND_PLACEHOLDER.into(), r, draw: Drawn::Placeholder, magnify: false });
+        } else {
+            self.ui.out.sprites.push(Sprite { key: key.clone(), r, draw: Drawn::IslandRow { name: title.into(), on, gear: page.is_some() }, magnify: false });
+        }
         let ui = &mut *self.ui;
         if let Some(p) = page {
-            ui.toggle(rect(q.right() - 44.0, q.y, 44.0, q.h), 0.0, 12.0, on, title, toggle.clone());
-            let r = rect(q.right() - 80.0, q.cy() - 17.0, 34.0, 34.0);
-            ui.icon_button(r, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(p))).tip = Some(title.into());
+            let gear = rect(q.right() - 80.0, q.cy() - 17.0, 34.0, 34.0);
+            let g = ui.spot(gear, tr("Settings"), 17.0, Act::Open(What::Settings(p)));
+            g.tip = Some(title.into());
             let s = ui.spot(rect(q.x, q.y, q.w - 90.0, q.h), title, 12.0, toggle);
             s.role = Role::Toggle(on);
-            s.drag = drag;
+            s.drag = draggable.then_some(key);
         } else {
-            let s = ui.toggle(rect(q.right() - 44.0, q.y, 44.0, q.h), 0.0, 12.0, on, title, toggle);
-            s.drag = drag;
+            let s = ui.spot(q, title, 12.0, toggle);
+            s.role = Role::Toggle(on);
+            s.drag = draggable.then_some(key);
         }
     }
     fn buttons(&mut self, title: &str, sub: &str, items: &[(&str, Act)]) {
@@ -393,7 +422,7 @@ fn rows(l: &mut List, p: Page) {
                 let on = bar.order.contains(&i);
                 let page = island_settings_page(i);
                 let act = bar_act(&screen, move |b| if on { b.order.retain(|x| *x != i) } else { b.order.push(i) });
-                l.island(island_name(i), on, act, page, on.then(|| island_drag_key(i)));
+                l.island(i, on, act, page, on);
             }
             if bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks_bar!(screen, bar.disk, disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
