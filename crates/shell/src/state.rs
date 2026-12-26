@@ -63,7 +63,8 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
-    Bar,
+    /// The menu of the bar; `Some(island)` when opened on an island.
+    Bar(Option<Island>),
     Power,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
@@ -93,6 +94,18 @@ impl Page {
     /// Every page, also the ones reached from islands; used for rendering views.
     pub const EVERY: [Page; 13] =
         [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Keys, Page::Ai, Page::Weather, Page::Github, Page::Battery, Page::Privacy, Page::About];
+}
+
+/// The settings page of an island, when it has one of its own.
+pub fn island_settings_page(i: Island) -> Option<Page> {
+    match i {
+        Island::Pill => Some(Page::Home),
+        Island::Status => Some(Page::Weather),
+        Island::Ai => Some(Page::Ai),
+        Island::Github => Some(Page::Github),
+        Island::Battery => Some(Page::Battery),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
