@@ -167,7 +167,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.text(tr("Graphics"), h, 15.0, 600, c.text);
             let view = &st.cfg.gpu.panel;
             if st.stats.gpus.is_empty() {
-                ui.empty(a, g::GPU, tr("No GPU found"), tr("An NVIDIA GPU with NVML is needed"));
+                let e = a.center(a.w - 40.0, 78.0);
+                gpu_icon(ui.p, rect(e.x, e.y, e.w, 26.0), c.faint);
+                ui.center(tr("No GPU found"), rect(e.x, e.y + 32.0, e.w, 20.0), 13.0, 600, c.dim);
+                ui.center(tr("An NVIDIA GPU with NVML is needed"), rect(e.x, e.y + 52.0, e.w, 18.0), 12.0, 400, c.faint);
             } else {
                 let card_h = gpu_card_height(view);
                 for (i, gpu) in st.stats.gpus.iter().enumerate() {
@@ -319,7 +322,7 @@ fn gpu_card(ui: &mut Ui, r: Rect, gpu: &smooth_platform::stats::Gpu, history: Op
     ui.text(&name, top, 13.5, 600, c.text);
     let mut metrics: Vec<(&str, String)> = Vec::with_capacity(3);
     if view.memory {
-        metrics.push((tr("Memory"), if gpu.memory_total > 0 { format!("{} / {}", bytes(gpu.memory_used), bytes(gpu.memory_total)) } else { "—".into() }));
+        metrics.push((tr("Memory"), if gpu.memory_total > 0 { vram_text(gpu, view.vram) } else { "—".into() }));
     }
     if view.temp {
         metrics.push((tr("Temperature"), gpu.temp.map_or("—".into(), |t| format!("{t:.0}°C"))));

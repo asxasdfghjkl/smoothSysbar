@@ -62,6 +62,10 @@ choice!(
     /// How the Start menu lines up over the Start button.
     StartAlign { Center, Left }
 );
+choice!(
+    /// Which GPU memory figure is shown when GPU memory display is on.
+    VramShow { Used, Total, UsedTotal }
+);
 
 impl Size {
     pub fn factor(self) -> f32 {
@@ -299,11 +303,12 @@ pub struct GpuView {
     pub usage_chart: bool,
     pub temp: bool,
     pub memory: bool,
+    pub vram: VramShow,
     pub power: bool,
 }
 impl Default for GpuView {
     fn default() -> Self {
-        Self { usage_chart: true, temp: true, memory: true, power: true }
+        Self { usage_chart: true, temp: true, memory: true, vram: VramShow::UsedTotal, power: true }
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -32,7 +32,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Home => (g::HOME, tr("Home")),
         Page::Time => (g::TIMER, tr("Time")),
         Page::Cpu => (g::CPU, tr("Processor")),
-        Page::Gpu => (g::GPU, tr("Graphics")),
+        Page::Gpu => (g::PICTURE, tr("Graphics")),
         Page::Memory => (g::MEMORY, tr("Memory")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Weather => (g::SUN, tr("Weather")),
@@ -64,7 +64,13 @@ pub fn draw(ui: &mut Ui, p: Page) {
         }
         ui.spot(r, name, 12.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
         let mut q = r.inset(11.0, 0.0);
-        ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
+        let icon = q.cut_left(18.0);
+        let col = if on { c.accent } else { c.dim };
+        if x == Page::Gpu {
+            gpu_icon(ui.p, icon.center(15.0, 15.0), col);
+        } else {
+            ui.p.icon(gl, icon, 15.0, col);
+        }
         q.cut_left(11.0);
         ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
         if x == Page::About && ui.st.update.newer().is_some() {
@@ -558,11 +564,29 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Show usage chart"), "", cfg.gpu.island.usage_chart, |c| c.gpu.island.usage_chart ^= true);
             l.toggle(tr("Show temperature"), "", cfg.gpu.island.temp, |c| c.gpu.island.temp ^= true);
             l.toggle(tr("Show memory"), "", cfg.gpu.island.memory, |c| c.gpu.island.memory ^= true);
+            l.pick(
+                tr("VRAM"),
+                "",
+                &[
+                    (tr("Used"), cfg.gpu.island.vram == VramShow::Used, Rc::new(|c: &mut Config| c.gpu.island.vram = VramShow::Used) as Change),
+                    (tr("Total"), cfg.gpu.island.vram == VramShow::Total, Rc::new(|c: &mut Config| c.gpu.island.vram = VramShow::Total)),
+                    (tr("Used / Total"), cfg.gpu.island.vram == VramShow::UsedTotal, Rc::new(|c: &mut Config| c.gpu.island.vram = VramShow::UsedTotal)),
+                ],
+            );
             l.toggle(tr("Show power"), "", cfg.gpu.island.power, |c| c.gpu.island.power ^= true);
             l.section(tr("In the panel"));
             l.toggle(tr("Show usage chart"), "", cfg.gpu.panel.usage_chart, |c| c.gpu.panel.usage_chart ^= true);
             l.toggle(tr("Show temperature"), "", cfg.gpu.panel.temp, |c| c.gpu.panel.temp ^= true);
             l.toggle(tr("Show memory"), "", cfg.gpu.panel.memory, |c| c.gpu.panel.memory ^= true);
+            l.pick(
+                tr("VRAM"),
+                "",
+                &[
+                    (tr("Used"), cfg.gpu.panel.vram == VramShow::Used, Rc::new(|c: &mut Config| c.gpu.panel.vram = VramShow::Used) as Change),
+                    (tr("Total"), cfg.gpu.panel.vram == VramShow::Total, Rc::new(|c: &mut Config| c.gpu.panel.vram = VramShow::Total)),
+                    (tr("Used / Total"), cfg.gpu.panel.vram == VramShow::UsedTotal, Rc::new(|c: &mut Config| c.gpu.panel.vram = VramShow::UsedTotal)),
+                ],
+            );
             l.toggle(tr("Show power"), "", cfg.gpu.panel.power, |c| c.gpu.panel.power ^= true);
             l.note(tr("An NVIDIA GPU with NVML is needed"));
         }

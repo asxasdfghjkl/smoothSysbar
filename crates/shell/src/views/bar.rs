@@ -128,7 +128,7 @@ fn detail(st: &State, bar: &Bar, i: Island) -> String {
                             text += &format!(", {t:.0}°C");
                         }
                         if g.memory_total > 0 {
-                            text += &format!(", {} / {}", bytes(g.memory_used), bytes(g.memory_total));
+                            text += &format!(", {}", vram_text(g, st.cfg.gpu.island.vram));
                         }
                         if let Some(w) = g.power {
                             text += &format!(", {w:.0} W");
@@ -254,6 +254,26 @@ pub fn limit(ai: &Ai, used: f32) -> String {
 }
 pub fn speed(v: f64) -> String {
     format!("{}/s", bytes(v as u64))
+}
+
+/// GPU memory in one shared unit: `12GB`, `15GB` or `12/15GB`.
+pub fn vram_text(gpu: &smooth_platform::stats::Gpu, mode: smooth_core::config::VramShow) -> String {
+    const MB: f64 = 1024.0 * 1024.0;
+    const GB: f64 = 1024.0 * MB;
+    const TB: f64 = 1024.0 * GB;
+    let (unit, div) = if gpu.memory_total as f64 >= TB {
+        ("TB", TB)
+    } else if gpu.memory_total as f64 >= GB {
+        ("GB", GB)
+    } else {
+        ("MB", MB)
+    };
+    let number = |v: u64| format!("{:.0}", v as f64 / div);
+    match mode {
+        smooth_core::config::VramShow::Used => format!("{}{unit}", number(gpu.memory_used)),
+        smooth_core::config::VramShow::Total => format!("{}{unit}", number(gpu.memory_total)),
+        smooth_core::config::VramShow::UsedTotal => format!("{}/{}{unit}", number(gpu.memory_used), number(gpu.memory_total)),
+    }
 }
 
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
@@ -396,13 +416,13 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                 });
             }
             if view.used || view.total {
-                let (text, placeholder) = match (view.used, view.total) {
-                    (true, true) => (format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)), "88.8 GB / 188.8 GB"),
-                    (true, false) => (bytes(s.mem_used), "188.8 GB"),
-                    _ => (bytes(s.mem_total), "188.8 GB"),
+                let text = match (view.used, view.total) {
+                    (true, true) => format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)),
+                    (true, false) => bytes(s.mem_used),
+                    _ => bytes(s.mem_total),
                 };
                 f.gap(6.0);
-                f.sized(&text, placeholder, 12.5, 400, c.dim);
+                f.text(&text, 12.5, 400, c.dim);
             }
         }
         Island::Cpu => {
@@ -471,7 +491,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
         }
         Island::Gpu => {
             let view = &st.cfg.gpu.island;
-            f.icon(g::GPU, 15.0, c.dim);
+            f.add(17.0, |ui, r| gpu_icon(ui.p, r.center(15.0, 15.0), c.dim));
             f.gap(7.0);
             let busiest = st.stats.gpus.iter().enumerate().max_by(|a, b| a.1.usage.total_cmp(&b.1.usage).then_with(|| b.0.cmp(&a.0)));
             if let Some((index, g)) = busiest {
@@ -501,8 +521,8 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                 }
                 if view.memory && g.memory_total > 0 {
                     f.gap(10.0);
-                    let text = format!("{}/{}", bytes(g.memory_used).replace(' ', ""), bytes(g.memory_total).replace(' ', ""));
-                    f.sized(&text, "88.8GB/188.8GB", 12.5, 400, c.dim);
+                    let text = vram_text(g, view.vram);
+                    f.text(&text, 12.5, 400, c.dim);
                 }
                 if view.power {
                     if let Some(w) = g.power {

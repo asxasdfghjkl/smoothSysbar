@@ -81,7 +81,6 @@ pub mod g {
     pub const STASH: char = '\u{F0E3}';
     pub const BOLT: char = '\u{E945}';
     pub const SCREEN: char = '\u{E7F4}';
-    pub const GPU: char = '\u{E7F4}';
     pub const PLACE: char = '\u{E707}';
     pub const CAST: char = '\u{EC15}';
     pub const PICKER: char = '\u{EF3C}';
@@ -424,6 +423,24 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.center(title, rect(a.x, a.y + 32.0, a.w, 20.0), 13.0, 600, self.c.dim);
         self.center(sub, rect(a.x, a.y + 52.0, a.w, 18.0), 12.0, 400, self.c.faint);
     }
+}
+
+/// A graphics card: bracket, twin-fan body and PCIe connector.
+pub fn gpu_icon(p: &Painter, r: Rect, col: Color) {
+    let s = r.w.min(r.h);
+    if s <= 0.0 {
+        return;
+    }
+    let a = rect(r.cx() - s / 2.0, r.cy() - s / 2.0, s, s);
+    let g = |x: f32, y: f32, w: f32, h: f32| rect(a.x + x * s / 16.0, a.y + y * s / 16.0, w * s / 16.0, h * s / 16.0);
+    let line = (s / 16.0 * 1.25).max(1.0);
+    p.fill(g(0.7, 2.0, 1.3, 11.4), 0.5 * s / 16.0, col);
+    p.stroke(g(2.3, 3.0, 12.5, 8.4), 1.6 * s / 16.0, line, col);
+    for cx in [6.1f32, 11.1] {
+        p.stroke(g(cx - 2.0, 5.2, 4.0, 4.0), 2.0 * s / 16.0, line * 0.9, col);
+        p.circle(a.x + cx * s / 16.0, a.y + 7.2 * s / 16.0, 0.65 * s / 16.0, col);
+    }
+    p.fill(g(4.4, 11.4, 6.8, 1.6), 0.5 * s / 16.0, col);
 }
 
 pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
