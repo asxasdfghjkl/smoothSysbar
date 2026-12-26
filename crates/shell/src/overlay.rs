@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Bar, Edge, Home, Island};
+use smooth_core::config::{Bar, Edge, Home, Island, StartAlign};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -380,6 +380,7 @@ impl Overlay {
                 What::Menu(_) => layout::at(bar, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(bar, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                What::Start if st.cfg.search.start_align == StartAlign::Left => layout::above_left(bar, cx.ctx, p.from, s, 10.0),
                 _ => layout::above(bar, cx.ctx, p.from, s, 10.0),
             }
         };

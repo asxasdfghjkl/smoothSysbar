@@ -49,6 +49,10 @@ choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl, Zh });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
+choice!(
+    /// How the Start menu lines up over the Start button.
+    StartAlign { Center, Left }
+);
 
 impl Size {
     pub fn factor(self) -> f32 {
@@ -224,6 +228,8 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    /// Center the Start menu over the Start button, or start it at the button's left edge.
+    pub start_align: StartAlign,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -376,7 +382,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true, start_align: StartAlign::Center }
     }
 }
 impl Default for Alerts {

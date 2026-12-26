@@ -416,6 +416,10 @@ fn rows(l: &mut List, p: Page) {
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
         }
         Page::Search => {
+            l.section(tr("Start"));
+            l.pick(tr("Alignment"), "", picks!(cfg.search.start_align, search.start_align; tr("Centered") => StartAlign::Center, tr("Left aligned to Start") => StartAlign::Left));
+            l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
+            l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
             l.section(tr("Search"));
             l.pick(
                 tr("Search the web with"),
@@ -423,9 +427,6 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.search.engine, search.engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
             );
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
-            l.section(tr("Start"));
-            l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
-            l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
             l.section(tr("Good to know"));
             l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }

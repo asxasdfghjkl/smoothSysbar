@@ -70,6 +70,12 @@ pub fn above(bar: &Bar, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
     let y = if bar.edge == Edge::Bottom { from.y.min(bottom + 3.0) - gap - s.1 } else { from.bottom().max(MARGIN + bar::PILL_H - 3.0) + gap };
     rect(x, y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
+/// The same, with the left edge at that of `from`.
+pub fn above_left(bar: &Bar, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
+    let r = above(bar, ctx, from, s, gap);
+    let x = from.x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
+    rect(x, r.y, s.0, s.1)
+}
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(bar: &Bar, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let bottom = bar.edge == Edge::Bottom;
@@ -146,5 +152,15 @@ mod tests {
             let r = at(&st.cfg.bar, ctx, x, 767.0, (200.0, 300.0));
             assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.bottom() <= ctx.h);
         }
+    }
+    #[test]
+    fn start_can_line_up_with_the_left_of_its_button() {
+        let (ctx, st) = screen(1366.0, 768.0);
+        let from = rect(500.0, 720.0, 36.0, 32.0);
+        let r = above_left(&st.cfg.bar, ctx, from, (640.0, 400.0), 10.0);
+        assert_eq!(r.x, 500.0);
+        assert_eq!(r.bottom(), 768.0 - MARGIN - bar::PILL_H + 3.0 - 10.0);
+        let r = above_left(&st.cfg.bar, ctx, rect(1200.0, 720.0, 36.0, 32.0), (640.0, 400.0), 10.0);
+        assert_eq!(r.right(), ctx.w - MARGIN);
     }
 }
