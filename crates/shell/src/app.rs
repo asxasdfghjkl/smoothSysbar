@@ -1203,6 +1203,8 @@ impl App {
     }
     pub fn start_over(&mut self) {
         (self.shown, self.hover, self.pointer, self.focus) = (Shown::default(), None, None, None);
+        self.st.dragging = None;
+        self.st.drag_total = None;
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
         if self.build().is_ok() {
@@ -1676,6 +1678,8 @@ impl App {
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
+        self.st.dragging = None;
+        self.st.drag_total = None;
         let Some(p) = self.shown.panel.take() else { return };
         self.commit_field();
         self.set_field(None);

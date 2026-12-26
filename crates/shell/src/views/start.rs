@@ -28,6 +28,8 @@ const POP_GAP: f32 = 8.0;
 const POP_EMPTY: f32 = 52.0;
 /// Prefix of a group's drop zone in `Spot::drag`.
 pub const GROUP_DRAG: &str = "start-group:";
+/// Sprite key of the gap left by the tile that is being dragged.
+const PLACEHOLDER: &str = "start-placeholder";
 
 /// Pinned items by group: the default Pinned group first, then its named groups.
 pub fn groups(st: &State, bar: &Bar) -> Vec<StartGroup> {
@@ -105,6 +107,7 @@ pub fn size(st: &State, bar: &Bar, ctx: Ctx) -> (f32, f32) {
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
     let list = pins + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
+    let list = if st.dragging.is_some() { st.drag_total.unwrap_or(list) } else { list };
     (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
 }
 
@@ -125,6 +128,7 @@ pub fn draw(ui: &mut Ui) {
     let list = pinned_height(st, ui.bar)
         + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
         + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
+    let list = if st.dragging.is_some() { st.drag_total.unwrap_or(list) } else { list };
     ui.out.body = Some((a, list));
 
     let me = foot.cut_left(260.0);
@@ -191,16 +195,28 @@ fn icon_pic(st: &State, icon: &IconRef) -> Option<Rc<Bitmap>> {
     }
 }
 
-/// A full pinned tile (an app or a pinned folder); its picture is a sprite, so it can follow
-/// the pointer and glide to its place while the layout changes.
+fn placeholder(ui: &mut Ui, r: Rect) {
+    ui.out.sprites.push(Sprite { key: PLACEHOLDER.into(), r, draw: Drawn::Placeholder, magnify: false });
+}
+
+/// A pinned tile (an app or a folder) when `drag` is set: its picture is a sprite, and while
+/// it is being dragged only the placeholder marks where it will land. The All apps list is
+/// drawn in place and never animates.
 fn tile(ui: &mut Ui, r: Rect, id: &str, drag: bool) {
     let q = r.inset(4.0, 3.0);
     let (name, icon, act, alt) = item_info(ui.st, ui.bar, id);
     let s = ui.spot(q, &name, 16.0, act);
     s.alt = alt;
     s.tip = Some(name.clone());
-    if drag {
-        s.drag = Some(id.to_string());
+    if !drag {
+        ui.picture(&icon, rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
+        ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+        return;
+    }
+    s.drag = Some(id.to_string());
+    if ui.st.dragging.as_deref() == Some(id) {
+        placeholder(ui, q);
+        return;
     }
     let pic = icon_pic(ui.st, &icon);
     ui.out.sprites.push(Sprite { key: id.to_string(), r: q, draw: Drawn::StartTile { name, pic }, magnify: false });
@@ -229,6 +245,7 @@ fn group_card(ui: &mut Ui, r: Rect, idx: usize, g: &StartGroup) {
     s.tip = Some(name.to_string());
     s.drag = Some(format!("{GROUP_DRAG}{idx}"));
 
+    let held_pos = st.dragging.as_deref().and_then(|d| g.items.iter().position(|it| it == d));
     let preview: Vec<&String> = g.items.iter().take(4).collect();
     let slots = preview_slots(frame, preview.len());
     if preview.is_empty() {
@@ -240,8 +257,16 @@ fn group_card(ui: &mut Ui, r: Rect, idx: usize, g: &StartGroup) {
         sp.alt = alt;
         sp.tip = Some(item.clone());
         sp.drag = Some((*id).clone());
-        let pic = icon_pic(st, &icon);
-        ui.out.sprites.push(Sprite { key: (*id).clone(), r: slot, draw: Drawn::MiniTile { name: item, pic }, magnify: false });
+        if st.dragging.as_deref() == Some(id.as_str()) {
+            placeholder(ui, slot);
+        } else {
+            let pic = icon_pic(st, &icon);
+            ui.out.sprites.push(Sprite { key: (*id).clone(), r: slot, draw: Drawn::MiniTile { name: item, pic }, magnify: false });
+        }
+    }
+    // A group already showing four items still accepts a fifth one; mark the frame instead.
+    if held_pos.is_some_and(|p| p >= 4) {
+        ui.p.stroke(frame.inset(1.0, 1.0), 16.0, 1.8, c.accent.alpha(0.62));
     }
 
     let label = rect(card.x, frame.bottom() + 2.0, card.w, 20.0);

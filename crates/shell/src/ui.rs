@@ -153,6 +153,8 @@ pub enum Drawn {
         name: String,
         pic: Option<Rc<Bitmap>>,
     },
+    /// Where the dragged pinned item would land.
+    Placeholder,
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -166,6 +168,7 @@ impl PartialEq for Drawn {
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Placeholder, Drawn::Placeholder) => true,
             (Drawn::StartTile { name: a, pic: pa }, Drawn::StartTile { name: b, pic: pb }) => a == b && same_pic(pa, pb),
             (Drawn::MiniTile { name: a, pic: pa }, Drawn::MiniTile { name: b, pic: pb }) => a == b && same_pic(pa, pb),
             _ => false,
@@ -438,6 +441,11 @@ pub fn draw_sprite(p: &Painter, st: &State, d: &Drawn, r: Rect) {
                 Some(b) => p.image_fit(b, q, 1.0),
                 None => letter(p, c, name, q),
             }
+        }
+        Drawn::Placeholder => {
+            let q = (r.w.min(r.h) * 0.24).clamp(8.0, 18.0);
+            p.fill_gradient(r, q, &[(0.0, c.accent.alpha(0.22)), (1.0, c.accent.alpha(0.08))], false);
+            p.stroke(r, q, 1.6, c.accent.alpha(0.62));
         }
     }
 }
