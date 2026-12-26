@@ -33,7 +33,8 @@ Each monitor has a pair of windows covering all of it:
 - the **input** window is invisible and has a region cut to the islands and panels, so clicks elsewhere reach whatever is below.
 
 One pair per screen, however many islands there are, is what makes a pill able to grow into a panel without any window being
-resized. Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
+resized. With *Floating panels* enabled, the same pair draws the panel separately and leaves the islands in place.
+Neither window ever takes part in Alt+Tab, Win+Tab or “show desktop”.
 
 Above the painted content come live window pictures from the window manager (`compose/thumbs.rs`).
 
@@ -227,6 +228,9 @@ The island polls only while it is on a bar, or its panel or settings page is ope
 
 Each device can be given a custom display name and icon by its Battery Hub id in `[battery]` (`names` and `icons`): an icon is one of the built-in kinds (`mouse`, `keyboard`, `headset`, `gamepad`) or a picture file chosen from the settings. Names and icons fall back to what Battery Hub reports (and its device kind) when not set. `hide_names` leaves the names off the bar's island, keeping only each device's icon and level; the panel still names them.
 
+The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
+comes forward instead. A message never puts a window away, as a click on the icon does.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
@@ -268,7 +272,7 @@ sections, while global services keep following the active settings. Screen assig
 
 Settings edits the screen its panel was opened on (`Ctx::monitor`, matched against `Display.id`), and the header shows that screen and the name of the profile it uses. The Bar and Home panel pages read the screen's effective `bar`/`home`, and changes go through `bar_for_mut`/`home_for_mut`: they edit the assigned profile when there is one, otherwise the current global settings, and are applied and saved at once. Bar actions from a screen (pins, hidden apps, icons, tray pins) follow the same routing. "Apply" assigns a profile to the current screen; "Overwrite" and "Save profile" take what the current screen uses.
 
-The settings sidebar keeps only global categories (General, Profiles, Appearance, Bar, Shortcuts, Privacy, About). Settings that belong to one island are reached from the gear on that island's panel, and on its row under Settings → Bar → Islands: Home (music, stash, to do and notifications of the home panel), Time (timer, focus and calendars of the time panel), Clock and status (weather), Apps (Start and search), AI limits and GitHub. The pill island is named Home. Clicking the date and time on the Clock and status island opens the Time panel above it: the clock and date, the timer and the calendar; the home panel opened by the pill floats above the pill, like the other panels, keeping the islands in place, and keeps music and the stash, to do and notification tabs.
+The settings sidebar keeps only global categories (General, Profiles, Appearance, Bar, Shortcuts, Privacy, About). Settings that belong to one island are reached from the gear on that island's panel, and on its row under Settings → Bar → Islands: Home (music, stash, to do and notifications of the home panel), Time (timer, focus and calendars of the time panel), Clock and status (weather), Apps (Start and search), AI limits and GitHub. The pill island is named Home. Clicking the date and time on the Clock and status island opens the Time panel above it: the clock and date, the timer and the calendar. With *Settings → Bar → Floating panels* on (the default), the home and time panels float above their islands, like the other panels, keeping the islands in place; turning it off lets panels grow out of their islands again. The home panel opened by the pill keeps music and the stash, to do and notification tabs.
 
 ## Tray icons
 

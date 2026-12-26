@@ -45,18 +45,19 @@ pub struct Cargo {
 }
 
 /// Which island a panel grows out of and takes the place of, if it does.
-pub fn grows_from(w: &What) -> Option<Island> {
-    match w {
-        What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
-        What::Quick(_) => Some(Island::Status),
-        _ => None,
+pub fn grows_from(bar: &Bar, w: &What) -> Option<Island> {
+    if bar.floating_panels {
+        None
+    } else {
+        panel_owner(w)
     }
 }
-/// The island a panel opens above, whether it takes its place or floats over it.
-pub fn anchored_to(w: &What) -> Option<Island> {
+
+/// The island that normally expands, even when the panel is set to float.
+pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
-        What::Time | What::Weather | What::Quick(_) => Some(Island::Status),
+        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Time | What::Quick(_) => Some(Island::Status),
         _ => None,
     }
 }
@@ -111,6 +112,8 @@ pub struct Shown {
     pub panel: Option<Panel>,
     pub menu: Option<Panel>,
     pub tip: Option<Panel>,
+    /// The colour preview outlives hover and the bar itself.
+    pub picker: Option<Panel>,
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
     pub cargo: Option<Cargo>,
@@ -156,8 +159,10 @@ pub struct Overlay {
     cargo: Option<Surface>,
     target: Option<[Frame; 2]>,
     leaving: Vec<(Surface, Option<Carrier>)>,
-    /// Pictures on their way to the pill or into a program, and when they are there.
-    flights: Vec<(ContainerVisual, Instant)>,
+    /// Drag previews fading out after a drop, and when to remove them.
+    fading_drags: Vec<(ContainerVisual, Instant)>,
+    /// Only one screenshot can own the pill. Fading clipboard drags are independent.
+    shot_flight: Option<ContainerVisual>,
     /// What is being dragged out of the stash.
     held: Option<Held>,
     region: Vec<(i32, i32, i32, i32, i32)>,
@@ -219,7 +224,8 @@ impl Overlay {
             cargo: None,
             target: None,
             leaving: vec![],
-            flights: vec![],
+            fading_drags: vec![],
+            shot_flight: None,
             held: None,
             region: vec![],
             side: Side::Here,
@@ -302,8 +308,8 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let (bar, home) = (self.bar_for(st), self.home_for(st));
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
-        let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.tip));
-        let grown = panel.as_ref().and_then(|p| Some((grows_from(&p.what)?, views::size(st, bar, home, &sh, self.ctx, &p.what)))).filter(|(i, _)| bar.order.contains(i));
+        let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
+        let grown = panel.as_ref().and_then(|p| Some((grows_from(bar, &p.what)?, views::size(st, bar, home, &sh, self.ctx, &p.what)))).filter(|(i, _)| bar.order.contains(i));
         let mut places = layout::islands(st, bar, &sh, &mut self.ctx, grown);
         if self.alone {
             if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
@@ -324,7 +330,7 @@ impl Overlay {
 
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
-            let what = panel.as_ref().map(|p| &p.what).filter(|w| grows_from(w) == Some(*i)).cloned().unwrap_or(What::Island(*i));
+            let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
@@ -378,8 +384,8 @@ impl Overlay {
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         // A panel whose island was switched off floats in the middle instead of disappearing.
-        let anchored = |w: &What| grows_from(w).is_none_or(|i| places.iter().any(|p| p.0 == i));
-        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| in_the_middle(&p.what) == sheet && (grows_from(&p.what).is_none() || !anchored(&p.what)));
+        let anchored = |w: &What| panel_owner(w).is_none_or(|i| places.iter().any(|p| p.0 == i));
+        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| in_the_middle(&p.what) == sheet && (grown.is_none() || !anchored(&p.what)));
         let apps = places.iter().find(|i| i.0 == Island::Apps && bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, bar, home, &sh, cx.ctx, &p.what);
@@ -389,6 +395,8 @@ impl Overlay {
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(bar, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
                 What::Start if st.cfg.search.start_align == StartAlign::Left => layout::above_left(bar, cx.ctx, p.from, s, 10.0),
+                What::Start => layout::above(bar, cx.ctx, p.from, s, 10.0),
+                w if bar.floating_panels && panel_owner(w).is_some() => layout::popover(bar, st, cx.ctx, p.from, s),
                 _ => layout::above(bar, cx.ctx, p.from, s, 10.0),
             }
         };
@@ -527,8 +535,9 @@ impl Overlay {
         let mut v: Vec<_> = vec![];
         if self.side != Side::Here && !self.kept_off {
             // A thread at the edge brings the bar back.
-            let y = if self.bar_for(st).edge == Edge::Bottom { self.m.h - 2 } else { 0 };
-            v.push((0, y, self.m.w, y + 2, 0));
+            let strip = (2.0 * k).round().max(2.0) as i32;
+            let y = if self.bar_for(st).edge == Edge::Bottom { self.m.h - strip } else { 0 };
+            v.push((0, y, self.m.w, y + strip, 0));
         }
         let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect).collect();
         for r in resting {
@@ -554,6 +563,26 @@ impl Overlay {
         }
     }
 
+    /// The places whose list changed under its chrome since anyone asked.
+    pub fn swapped(&mut self) -> Vec<Slot> {
+        let mut out = vec![];
+        for (i, s) in &mut self.bar {
+            if std::mem::take(&mut s.swapped) {
+                out.push(Slot::Bar(*i));
+            }
+        }
+        for (slot, s) in [(Slot::Pop, &mut self.pop), (Slot::Sheet, &mut self.sheet), (Slot::Menu, &mut self.menu)] {
+            if let Some(s) = s {
+                if std::mem::take(&mut s.swapped) {
+                    out.push(slot);
+                }
+            }
+        }
+        for s in [&mut self.tip, &mut self.cargo].into_iter().flatten() {
+            s.swapped = false;
+        }
+        out
+    }
     pub fn surface(&self, s: Slot) -> Option<&Surface> {
         match s {
             Slot::Menu => self.menu.as_ref(),
@@ -667,6 +696,9 @@ impl Overlay {
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
+            if !self.kept_off {
+                win::raise(self.input);
+            }
         } else if was == Side::Gone {
             self.wake();
         }
@@ -734,11 +766,19 @@ impl Overlay {
         if !time.is_zero() {
             let _ = v.leave(motion.retreat(), time);
         }
-        self.flights.push((v.root, Instant::now() + time));
+        self.fading_drags.push((v.root, Instant::now() + time));
+    }
+    pub fn end_flight(&mut self) -> bool {
+        let Some(v) = self.shot_flight.take() else { return false };
+        let _ = self.panels.Children().and_then(|c| c.Remove(&v));
+        true
     }
     /// The picture of a screenshot flies from the pointer into the pill. Says when it is there; `None`
     /// if it cannot go.
     pub fn fly(&mut self, st: &State, motion: Motion, f: &Flight) -> Option<Duration> {
+        if st.pill() != Pill::Shot {
+            return None;
+        }
         let (b, at) = (&f.picture, f.at);
         let time = motion.flight();
         let k = self.scale;
@@ -751,7 +791,7 @@ impl Overlay {
         let from = rect(on(at.0 - self.m.x, w, self.m.w), on(at.1 - self.m.y, h, self.m.h), w, h);
         let v = smooth_compose::play::fly(&self.gfx, b, k, from, to, views::bar::SHOT_ROUND * k, f.fresh, time).ok()?;
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
-        self.flights.push((v, Instant::now() + time));
+        self.shot_flight = Some(v);
         Some(time)
     }
     /// Something has landed in an island: it gives way for a moment.
@@ -796,13 +836,13 @@ impl Overlay {
         }
         soon(self.thumbs_at);
         let panels = &self.panels;
-        self.flights.retain(|(v, t)| {
+        self.fading_drags.retain(|(v, t)| {
             if now >= *t {
                 let _ = panels.Children().and_then(|c| c.Remove(v));
             }
             now < *t
         });
-        soon(self.flights.iter().map(|f| f.1).min());
+        soon(self.fading_drags.iter().map(|f| f.1).min());
         if self.hide_at.is_some_and(|t| now >= t) {
             self.hide_at = None;
             win::visible(self.show, false);
@@ -813,6 +853,8 @@ impl Overlay {
     pub fn raise(&self) {
         if self.side != Side::Gone {
             win::raise(self.show);
+            win::raise(self.input);
+        } else if !self.kept_off {
             win::raise(self.input);
         }
     }
@@ -833,6 +875,20 @@ impl Drop for Overlay {
 mod tests {
     use super::*;
     #[test]
+    fn floating_panels_leave_their_islands_in_place() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        for floating in [false, true, false] {
+            st.cfg.bar.floating_panels = floating;
+            for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update] {
+                assert_eq!(grows_from(&st.cfg.bar, &what), (!floating).then_some(Island::Pill));
+            }
+            assert_eq!(grows_from(&st.cfg.bar, &What::Time), (!floating).then_some(Island::Status));
+            assert_eq!(grows_from(&st.cfg.bar, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
+            assert_eq!(grows_from(&st.cfg.bar, &What::Widget(Island::Github)), None);
+        }
+    }
+    #[test]
     fn the_bar_leaves_only_when_nobody_needs_it() {
         let away = Scene { away: true, ..Default::default() };
         assert_eq!(Side::of(Scene { news: true, middle: true, ..Default::default() }), Side::Here);
@@ -845,12 +901,14 @@ mod tests {
     }
     #[test]
     fn start_does_not_take_over_an_island() {
-        // It floats over the Start button, instead of replacing the pill or the apps island.
-        assert_eq!(grows_from(&What::Start), None);
-        assert_eq!(grows_from(&What::Home), None);
-        assert_eq!(grows_from(&What::Time), None);
-        assert_eq!(anchored_to(&What::Home), Some(Island::Pill));
-        assert_eq!(anchored_to(&What::Time), Some(Island::Status));
-        assert_eq!(grows_from(&What::Quick(Quick::Main)), Some(Island::Status));
+        // With floating panels on, every panel stays above the bar instead of replacing an island.
+        let st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None });
+        for what in [What::Start, What::Home, What::Time, What::Quick(Quick::Main)] {
+            assert_eq!(grows_from(&st.cfg.bar, &what), None);
+        }
+        assert_eq!(panel_owner(&What::Start), Some(Island::Pill));
+        assert_eq!(panel_owner(&What::Home), Some(Island::Pill));
+        assert_eq!(panel_owner(&What::Time), Some(Island::Status));
+        assert_eq!(panel_owner(&What::Quick(Quick::Main)), Some(Island::Status));
     }
 }

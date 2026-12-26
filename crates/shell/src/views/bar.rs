@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Bar, Count, Detail, Island, Number};
+use smooth_core::config::{Ai, Bar, Count, Detail, DiskShows, Island, Number};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
@@ -14,7 +14,6 @@ use smooth_core::{rect, Rect};
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
-const ICON: f32 = 26.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -22,11 +21,6 @@ const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
-
-/// Rect of the Start button inside the Apps island.
-pub fn start_rect(island: Rect) -> Rect {
-    rect(island.x + 5.0, island.y, SLOT, island.h).center(36.0, 32.0)
-}
 
 /// Lays things out from left to right. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
@@ -95,7 +89,7 @@ pub fn size(st: &State, bar: &Bar, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f3
     island(&mut f, st, bar, ctx, i);
     (f.x.ceil(), h)
 }
-fn pill_height(st: &State) -> f32 {
+pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
         Pill::Toast => 62.0,
         _ => PILL_H,
@@ -108,7 +102,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar(Some(i))));
-        s.detail = detail(st, i);
+        s.detail = detail(st, bar, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
         s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
@@ -117,12 +111,15 @@ pub fn draw(ui: &mut Ui, i: Island) {
 }
 
 /// What an island says, in words.
-fn detail(st: &State, i: Island) -> String {
+fn detail(st: &State, bar: &Bar, i: Island) -> String {
     let s = &st.stats;
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
         Island::Cpu => percent(s.cpu),
-        Island::Disk => s.disks.first().map_or(String::new(), |d| format!("{}: {} {}", d.letter, bytes(d.free), tr("free"))),
+        Island::Disk => s.disks.first().map_or(String::new(), |d| match bar.disk {
+            DiskShows::Free => format!("{}: {} {}", d.letter, bytes(d.free), tr("free")),
+            DiskShows::Activity => format!("{}: {} {}", d.letter, percent(d.busy), tr("active")),
+        }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
             let all: Vec<_> = on_bar(st).into_iter().map(|(p, w)| format!("{} {}", bar_name(&st.cfg.ai, p, &w), percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
@@ -285,7 +282,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
     let day = Date::of(st.now);
     match i {
         Island::Pill => return pill(f, st),
-        Island::Apps => return apps(f, st, ctx),
+        Island::Apps => return apps(f, st, bar, ctx),
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -366,12 +363,21 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
         }
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
-            let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
-            gauge(f, v, g::DISK);
-            f.gap(8.0);
-            f.text(&bytes(d.free), 13.0, 600, c.text);
-            f.gap(5.0);
-            f.text(tr("free"), 12.5, 400, c.dim);
+            match bar.disk {
+                DiskShows::Free => {
+                    let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
+                    gauge(f, v, g::DISK);
+                    f.gap(8.0);
+                    f.text(&bytes(d.free), 13.0, 600, c.text);
+                    f.gap(5.0);
+                    f.text(tr("free"), 12.5, 400, c.dim);
+                }
+                DiskShows::Activity => {
+                    gauge(f, d.busy, g::DISK);
+                    f.gap(8.0);
+                    f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
+                }
+            }
         }
         Island::Network => {
             for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
@@ -566,18 +572,20 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
-fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
+fn apps(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx) {
     let c = f.c;
+    let icon = bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX);
     f.gap(5.0);
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(ICON, ICON), draw: Drawn::Mark, magnify: true });
+        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
         let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });
-    let n = st.tasks.len().min(ctx.apps);
-    for t in &st.tasks[..n] {
+    let tasks = st.tasks_on(ctx.monitor);
+    let n = tasks.len().min(ctx.apps);
+    for t in &tasks[..n] {
         f.add(SLOT, |ui, r| {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
@@ -588,8 +596,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
-            let icon = rect(r.cx() - ICON / 2.0, r.cy() - ICON / 2.0 - 1.0, ICON, ICON);
-            let key = ui.bar.icons.get(&t.id).unwrap_or(&t.id);
+            let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
+            let key = bar.icons.get(&t.id).unwrap_or(&t.id);
             let draw = match ui.st.icon(key) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
@@ -614,9 +622,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             }
         });
     }
-    if n < st.tasks.len() {
+    if n < tasks.len() {
         f.add(SLOT, |ui, r| {
-            let alert = st.tasks[n..].iter().any(|t| st.alert(t));
+            let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
             ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
@@ -880,11 +888,6 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn start_button_sits_in_the_apps_island() {
-        let r = super::start_rect(smooth_core::rect(100.0, 200.0, 280.0, 40.0));
-        assert_eq!((r.x, r.y, r.w, r.h), (108.0, 204.0, 36.0, 32.0));
-    }
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");

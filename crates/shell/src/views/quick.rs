@@ -21,7 +21,18 @@ fn tray(st: &State, monitor: isize) -> Vec<usize> {
     }
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
-    st.screens.iter().find(|s| s.monitor == ctx.monitor).or(st.screens.first())
+    st.screens.iter().find(|s| s.monitor == ctx.monitor)
+}
+
+#[test]
+fn brightness_never_controls_a_different_screen() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+    let mut st = State::new(Default::default(), look);
+    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    st.screens.push(smooth_platform::power::Screen { monitor: 2, level: 0.5 });
+    assert!(brightness(&st, ctx).is_none());
+    st.screens.push(smooth_platform::power::Screen { monitor: 1, level: 0.3 });
+    assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
 }
 
 fn sound_height(st: &State) -> f32 {
@@ -71,7 +82,7 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
     ui.icon_button(h.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Quick(Quick::Main)));
     h.cut_left(8.0);
     if let Some((on, act)) = switch {
-        ui.toggle(h.cut_right(46.0), on, title, act);
+        ui.toggle(h.cut_right(46.0), 0.0, 12.0, on, title, act);
     }
     ui.text(title, h, 15.0, 600, ui.c.text);
 }
@@ -180,30 +191,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
     s.tip = Some(name.to_string());
     a.cut_top(10.0);
 
-    let focus = st.timer.as_ref().is_some_and(|t| t.focus);
-    let tiles: [(char, &str, Option<bool>, Act); 8] = [
-        (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
-        (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus(st.cfg.home.focus_minutes * 60) }),
-        (g::BRUSH, if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
-            let dark = c.dark;
-            Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }))
-        }),
-        (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
-        (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
-        (g::NIGHT, tr("Night light"), None, Act::Url("ms-settings:nightlight".into())),
-        (g::CAST, tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
-        (g::ACCESS, tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
-    ];
-    let mut it = tiles.into_iter();
-    for _ in 0..2 {
-        for r in a.cut_top(66.0).columns(4, 8.0) {
-            if let Some((gl, l, on, act)) = it.next() {
-                small(ui, r, gl, l, on, act);
-            }
-        }
-        a.cut_top(8.0);
-    }
-    a.cut_top(4.0);
+    let tiles = a.cut_top(152.0);
+    shortcuts(ui, tiles);
     let icons = tray(st, ui.ctx.monitor);
     if !icons.is_empty() {
         let keys: Vec<String> = icons.iter().filter_map(|i| st.tray_keys.get(*i).filter(|k| !k.is_empty()).cloned()).collect();
@@ -252,6 +241,33 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
         foot.cut_left(6.0);
         ui.text(&format!("{} {}", st.app_name(m), tr("is listening")), foot, 12.5, 400, c.dim);
+    }
+}
+
+fn shortcuts(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let focus = st.timer.as_ref().is_some_and(|t| t.focus);
+    let tiles: [(char, &str, Option<bool>, Act); 8] = [
+        (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
+        (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus(st.cfg.home.focus_minutes * 60) }),
+        (g::BRUSH, if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
+            let dark = c.dark;
+            Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }))
+        }),
+        (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
+        (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
+        (g::NIGHT, tr("Night light"), None, Act::Url("ms-settings:nightlight".into())),
+        (g::CAST, tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
+        (g::ACCESS, tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
+    ];
+    let mut it = tiles.into_iter();
+    for _ in 0..2 {
+        for r in a.cut_top(66.0).columns(4, 8.0) {
+            if let Some((gl, l, on, act)) = it.next() {
+                small(ui, r, gl, l, on, act);
+            }
+        }
+        a.cut_top(8.0);
     }
 }
 
@@ -415,35 +431,57 @@ pub fn body(ui: &mut Ui, q: Quick) {
             }
             ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
             a.cut_top(4.0);
-            if st.sound.sessions.is_empty() {
-                ui.text(tr("Nothing is playing"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.faint);
-            }
-            for s in &st.sound.sessions {
-                let mut r = a.cut_top(56.0).inset(4.0, 2.0);
-                let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
-                let i = r.cut_left(32.0).center(30.0, 30.0);
-                if s.exe.is_empty() {
-                    ui.p.icon(g::SPEAKER, i, 18.0, c.dim);
-                } else {
-                    ui.picture(&IconRef::App(s.exe.clone()), i);
-                }
-                ui.spot(i, &format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") }), 9.0, Act::MuteApp(s.exe.clone(), !s.muted)).role = Role::Toggle(s.muted);
-                r.cut_left(12.0);
-                let mut top = r.cut_top(24.0);
-                ui.right(&if s.muted { tr("Muted").to_string() } else { percent(s.volume) }, top.cut_right(64.0), 11.5, 400, c.dim);
-                ui.text(&name, top, 12.5, 600, c.text);
-                let line = r.cut_top(18.0);
-                let v = if s.muted { 0.0 } else { s.volume };
-                let b = rect(line.x, line.cy() - 3.0, line.w, 6.0);
-                ui.p.fill(b, 3.0, c.track);
-                ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), 6.0), 3.0, c.accent);
-                ui.p.circle(b.x + 6.0 + (b.w - 12.0) * v, b.cy(), 7.0, c.accent.mix(c.text, 0.35));
-                let s = ui.spot(line, &name, 0.0, Act::Slide(Slide::App(s.exe.clone())));
-                s.role = Role::Slider;
-                s.glow = None;
-                s.value = v;
-            }
+            sessions(ui, a);
         }
         _ => {}
+    }
+}
+
+fn sessions(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    if st.sound.sessions.is_empty() {
+        ui.text(tr("Nothing is playing"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.faint);
+    }
+    for s in &st.sound.sessions {
+        let mut r = a.cut_top(56.0).inset(4.0, 2.0);
+        let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
+        let i = r.cut_left(32.0).center(30.0, 30.0);
+        if s.exe.is_empty() {
+            ui.p.icon(g::SPEAKER, i, 18.0, c.dim);
+        } else {
+            ui.picture(&IconRef::App(s.exe.clone()), i);
+        }
+        ui.spot(i, &format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") }), 9.0, Act::MuteApp(s.exe.clone(), !s.muted)).role = Role::Toggle(s.muted);
+        r.cut_left(12.0);
+        let mut top = r.cut_top(24.0);
+        ui.right(&if s.muted { tr("Muted").to_string() } else { percent(s.volume) }, top.cut_right(64.0), 11.5, 400, c.dim);
+        ui.text(&name, top, 12.5, 600, c.text);
+        let line = r.cut_top(18.0);
+        let v = if s.muted { 0.0 } else { s.volume };
+        let b = rect(line.x, line.cy() - 3.0, line.w, 6.0);
+        ui.p.fill(b, 3.0, c.track);
+        ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), 6.0), 3.0, c.accent);
+        ui.p.circle(b.x + 6.0 + (b.w - 12.0) * v, b.cy(), 7.0, c.accent.mix(c.text, 0.35));
+        let s = ui.spot(line, &name, 0.0, Act::Slide(Slide::App(s.exe.clone())));
+        s.role = Role::Slider;
+        s.glow = None;
+        s.value = v;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sound_panel_grows_with_microphones_and_effects() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut st = State::new(Default::default(), look);
+        let bare = sound_height(&st);
+        st.sound.inputs = vec![smooth_platform::audio::Device { id: "m".into(), name: "Mic".into(), headphones: false }];
+        st.sound.spatials = vec![smooth_platform::audio::Spatial { id: "0C943DB546B831489F76D102B9B725A0".into(), name: "Windows Sonic".into() }];
+        assert!(sound_height(&st) > bare);
+        assert!(size(&st, ctx, Quick::Sound).1 <= 620.0);
     }
 }

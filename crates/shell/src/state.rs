@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Bar, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -72,7 +72,7 @@ pub enum Menu {
     Power,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
-    Tray(u32),
+    Tray(Option<u32>, String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,6 +174,7 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    IconSize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -419,12 +420,13 @@ pub struct State {
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
-    /// The same pins as Windows keeps them: the id and the program.
-    pub shortcuts: Vec<(String, String)>,
+    /// The same pins as Windows keeps them.
+    pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
+    pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
@@ -487,6 +489,8 @@ pub struct State {
     pub switch: Vec<isize>,
     pub monitor: isize,
     pub displays: Vec<Display>,
+    /// The main one of the screens with a bar.
+    pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
 }
@@ -516,6 +520,7 @@ impl State {
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
+            players: vec![],
             cover: None,
             levels: Default::default(),
             sound: Default::default(),
@@ -567,6 +572,7 @@ impl State {
             switch: vec![],
             monitor: 0,
             displays: vec![],
+            main: 0,
             claude_ready: false,
             autostart: false,
         }
@@ -634,6 +640,32 @@ impl State {
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
+    }
+    /// The bar settings of one screen.
+    pub fn bar_at(&self, monitor: isize) -> &Bar {
+        self.displays.iter().find(|d| d.id == monitor).map(|d| self.cfg.bar_for(&d.key)).unwrap_or(&self.cfg.bar)
+    }
+    /// Whether the bar of a screen leaves out what is on the others.
+    fn own_only(&self, monitor: isize) -> bool {
+        let b = self.bar_at(monitor);
+        b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main
+    }
+    /// The app buttons of one screen.
+    pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
+        if !self.own_only(monitor) {
+            return self.tasks.clone();
+        }
+        smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
+    }
+    /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
+    pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
+        let all: Vec<_> = self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).collect();
+        let own: Vec<_> = all.iter().copied().filter(|w| w.monitor == monitor).collect();
+        if own.is_empty() || !self.own_only(monitor) {
+            all
+        } else {
+            own
+        }
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
@@ -706,8 +738,31 @@ impl State {
 mod tests {
     use super::*;
     #[test]
+    fn a_second_screen_shows_what_is_on_it() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None });
+        st.main = 1;
+        for (hwnd, id, monitor) in [(10, "a", 1), (11, "a", 2), (12, "b", 1)] {
+            st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor });
+            st.owner.insert(hwnd, id.into());
+        }
+        let task = |id: &str, windows: &[isize], pinned| Task { id: id.into(), windows: windows.to_vec(), pinned };
+        st.tasks = vec![task("pin", &[], true), task("a", &[10, 11], false), task("b", &[12], false)];
+        let shown = |st: &State, m| st.tasks_on(m).iter().map(|t| format!("{}{}", t.id, t.windows.len())).collect::<Vec<_>>().join(" ");
+        let windows = |st: &State, id, m| st.windows_on(id, m).iter().map(|w| w.hwnd).collect::<Vec<_>>();
+        assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a2 b1".into(), "pin0 a2 b1".into()));
+        st.cfg.bar.apps_on = AppsOn::MainAndOwn;
+        assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a2 b1".into(), "a1".into()));
+        assert_eq!((windows(&st, "a", 1), windows(&st, "a", 2)), (vec![10, 11], vec![11]));
+        assert_eq!(windows(&st, "b", 2), [12], "better the one elsewhere than a second one");
+        st.cfg.bar.apps_on = AppsOn::Own;
+        assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a1 b1".into(), "a1".into()));
+        // With every app on every bar nothing may go missing.
+        st.cfg.bar.apps_on = AppsOn::Everywhere;
+        assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
     fn a_holiday_lasts_all_day() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None });
         let d = Date::new(2026, 12, 24);
         st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {
