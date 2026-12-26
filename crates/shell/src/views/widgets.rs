@@ -50,6 +50,16 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
                 let n = st.tasks.len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
             }
+            Island::Tray => {
+                let bar = st.displays.iter().find(|d| d.id == ctx.monitor).map_or(&st.cfg.bar, |d| st.cfg.bar_for(&d.key));
+                let n = unpinned_tray(st, bar).len();
+                if n == 0 {
+                    (300.0, 150.0)
+                } else {
+                    let cols = n.min(6);
+                    (PAD * 2.0 + cols as f32 * 44.0, PAD * 2.0 + 30.0 + n.div_ceil(cols) as f32 * 42.0 + 4.0)
+                }
+            }
             _ => (300.0, 200.0),
         },
         _ => (300.0, 200.0),
@@ -149,6 +159,27 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Battery => battery(ui, a),
+        Island::Tray => {
+            let bar = st.displays.iter().find(|d| d.id == ui.ctx.monitor).map_or(&st.cfg.bar, |d| st.cfg.bar_for(&d.key));
+            let icons = unpinned_tray(st, bar);
+            title(ui, &mut a, tr("System tray"), &plural(icons.len() as u64, "icon", "icons", ["ikona", "ikony", "ikon"], "個圖示"));
+            if icons.is_empty() {
+                ui.empty(a, g::APPS, tr("No icons in the background"), "");
+                return;
+            }
+            let cols = icons.len().min(6);
+            for row in icons.chunks(cols) {
+                for (i, r) in row.iter().zip(a.cut_top(42.0).columns(cols, 0.0)) {
+                    let t = &st.tray[*i];
+                    let q = r.center(38.0, 38.0);
+                    let tip = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
+                    let s = ui.spot(q, &tip, 11.0, Act::Tray(*i));
+                    s.alt = Act::TrayMenu(*i);
+                    s.tip = Some(tip);
+                    ui.picture(&IconRef::File(format!("tray:{i}")), q.center(20.0, 20.0));
+                }
+            }
+        }
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
             a.cut_top(4.0);

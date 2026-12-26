@@ -30,6 +30,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Weather => (g::SUN, tr("Weather")),
         Page::Github => (g::CODE, "GitHub"),
         Page::Battery => (g::BATTERY[7], tr("Device battery")),
+        Page::Tray => (g::APPS, tr("System tray")),
     }
 }
 
@@ -352,28 +353,9 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Drag islands along the bar to arrange them."));
             for i in Island::ALL.iter().copied().filter(|i| *i != Island::Apps) {
                 let on = bar.order.contains(&i);
-                let page = match i {
-                    Island::Pill => Some(Page::Home),
-                    Island::Status => Some(Page::Weather),
-                    Island::Ai => Some(Page::Ai),
-                    Island::Github => Some(Page::Github),
-                    Island::Battery => Some(Page::Battery),
-                    _ => None,
-                };
+                let page = island_settings_page(i);
                 let act = bar_act(&screen, move |b| if on { b.order.retain(|x| *x != i) } else { b.order.push(i) });
                 l.island(island_name(i), on, act, page);
-            }
-            l.section(tr("System tray"));
-            let icons: Vec<usize> = st.tray.iter().enumerate().filter(|(_, t)| !t.hidden && !t.of_windows() && t.image.is_some()).map(|(i, _)| i).collect();
-            if icons.is_empty() {
-                l.note(tr("No icons in the background"));
-            }
-            for i in icons {
-                let Some(key) = st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned() else { continue };
-                let t = &st.tray[i];
-                let label = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
-                let on = bar.order.contains(&Island::Tray) && (bar.tray_pins.is_empty() || bar.tray_pins.contains(&key));
-                l.switch(&label, tr("Show on the bar"), on, Act::TrayPin(key, !on));
             }
             l.section(tr("Apps"));
             l.switch(tr("Magnify icons"), "", bar.magnify, bar_act(&screen, |b| b.magnify ^= true));
@@ -569,6 +551,23 @@ fn rows(l: &mut List, p: Page) {
         Page::Github => {
             l.section("GitHub");
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
+        }
+        Page::Tray => {
+            let bar = display.map_or(&cfg.bar, |d| cfg.bar_for(&d.key));
+            l.section(tr("System tray"));
+            l.switch(tr("Show all items"), tr("Adds a button for unpinned tray icons"), bar.tray_all, bar_act(&screen, |b| b.tray_all ^= true));
+            l.section(tr("Icons"));
+            let icons: Vec<usize> = super::bar::ordered_tray(st, bar, (0..st.tray.len()).filter(|i| super::bar::tray_shown(st, *i)));
+            if icons.is_empty() {
+                l.note(tr("No icons in the background"));
+            }
+            for i in icons {
+                let Some(key) = st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned() else { continue };
+                let t = &st.tray[i];
+                let label = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
+                let on = bar.order.contains(&Island::Tray) && (bar.tray_pins.is_empty() || bar.tray_pins.contains(&key));
+                l.switch(&label, tr("Show on the bar"), on, Act::TrayPin(key, !on));
+            }
         }
         Page::Battery => {
             l.section("Battery Hub");

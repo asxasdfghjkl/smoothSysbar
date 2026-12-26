@@ -18,7 +18,7 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 pub fn islands(st: &State, bar: &Bar, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(order.len() / 2);
-    let tray = !bar::pinned_tray(st, bar).is_empty();
+    let tray = !bar::pinned_tray(st, bar).is_empty() || bar.tray_all && !bar::unpinned_tray(st, bar).is_empty();
     let mut items: Vec<_> = order.iter().filter(|i| **i != Island::Tray || tray).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, bar, sh, *ctx, *i).0 } }).collect();
     // The apps take what the others leave.
     let n = st.tasks.len();

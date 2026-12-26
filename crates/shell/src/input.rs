@@ -38,6 +38,8 @@ pub enum Grab {
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
+    /// A tray icon being moved along the System tray island.
+    Tray(String),
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -128,6 +130,13 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
+                    (Slot::Bar(Island::Tray), Some(key)) if far > APP_DRAG => {
+                        let place = *place;
+                        self.hide_tip();
+                        self.feel(n, Slot::Bar(Island::Tray), place, None);
+                        self.grab = Grab::Tray(key);
+                        self.drag_tray(n, x);
+                    }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
@@ -162,6 +171,7 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
+            Grab::Tray(..) => self.drag_tray(n, x),
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -451,6 +461,7 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::Tray(..) => {}
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -479,6 +490,7 @@ impl App {
                     self.drop_app(n, &id);
                 }
             }
+            Grab::Tray(..) => {}
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -583,6 +595,30 @@ impl App {
         if order != self.screens[n].bar_for(&self.st).order {
             self.set(|c| c.bar_for_mut(&key).order = order);
         }
+    }
+    fn drag_tray(&mut self, n: usize, x: f32) {
+        let Grab::Tray(key) = &self.grab else { return };
+        let key = key.clone();
+        let Some(s) = self.screens[n].surface(Slot::Bar(Island::Tray)) else { return };
+        let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect();
+        let Some(from) = centres.iter().position(|c| c.0 == key) else { return };
+        let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
+        if to == from {
+            return;
+        }
+        let target = centres[to].0.clone();
+        let screen = self.screens[n].key.clone();
+        let order = {
+            let bar = self.st.cfg.bar_for(&screen);
+            let mut order = crate::views::bar::tray_keys_in_order(&self.st, bar);
+            let (Some(a), Some(b)) = (order.iter().position(|k| *k == key), order.iter().position(|k| *k == target)) else { return };
+            move_item(&mut order, a, b);
+            order
+        };
+        self.st.cfg.bar_for_mut(&screen).tray_order = order;
+        self.unsaved.config = true;
+        self.after(Tick::Save, 400);
+        self.dirty |= topic::VIEW;
     }
 
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {

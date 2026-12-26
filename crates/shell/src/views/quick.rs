@@ -14,13 +14,11 @@ const TRAY_COLS: usize = 8;
 
 fn tray(st: &State, monitor: isize) -> Vec<usize> {
     let bar = st.displays.iter().find(|d| d.id == monitor).map_or(&st.cfg.bar, |d| st.cfg.bar_for(&d.key));
-    let on_bar = bar.order.contains(&Island::Tray);
-    st.tray
-        .iter()
-        .enumerate()
-        .filter(|(i, t)| !t.hidden && !t.of_windows() && t.image.is_some() && !(on_bar && (bar.tray_pins.is_empty() || st.tray_keys.get(*i).is_some_and(|k| bar.tray_pins.contains(k)))))
-        .map(|(i, _)| i)
-        .collect()
+    if bar.order.contains(&Island::Tray) {
+        super::bar::unpinned_tray(st, bar)
+    } else {
+        super::bar::ordered_tray(st, bar, (0..st.tray.len()).filter(|i| super::bar::tray_shown(st, *i)))
+    }
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor).or(st.screens.first())

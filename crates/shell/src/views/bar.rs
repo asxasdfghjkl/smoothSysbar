@@ -60,14 +60,33 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     }
 }
 
+pub fn tray_shown(st: &State, i: usize) -> bool {
+    st.tray.get(i).is_some_and(|t| !t.hidden && !t.of_windows() && t.image.is_some())
+}
+/// Tray icons in the order saved for this bar; keys not in it keep the taskbar's order.
+pub fn ordered_tray(st: &State, bar: &Bar, icons: impl IntoIterator<Item = usize>) -> Vec<usize> {
+    let mut v: Vec<usize> = icons.into_iter().collect();
+    v.sort_by_key(|i| st.tray_keys.get(*i).and_then(|k| bar.tray_order.iter().position(|x| x == k)).unwrap_or(usize::MAX));
+    v
+}
+/// Every visible tray icon's key in the saved order.
+pub fn tray_keys_in_order(st: &State, bar: &Bar) -> Vec<String> {
+    ordered_tray(st, bar, (0..st.tray.len()).filter(|i| tray_shown(st, *i))).into_iter().filter_map(|i| st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned()).collect()
+}
 /// Tray icons pinned to the bar's System tray island. With no pins, all show there.
 pub fn pinned_tray(st: &State, bar: &Bar) -> Vec<usize> {
-    st.tray
-        .iter()
-        .enumerate()
-        .filter(|(i, t)| !t.hidden && !t.of_windows() && t.image.is_some() && (bar.tray_pins.is_empty() || st.tray_keys.get(*i).is_some_and(|k| bar.tray_pins.contains(k))))
-        .map(|(i, _)| i)
-        .collect()
+    ordered_tray(
+        st,
+        bar,
+        st.tray.iter().enumerate().filter(|(i, _)| tray_shown(st, *i)).filter(|(i, _)| bar.tray_pins.is_empty() || st.tray_keys.get(*i).is_some_and(|k| bar.tray_pins.contains(k))).map(|(i, _)| i),
+    )
+}
+/// Tray icons that are not pinned to the bar; with no pins there are none.
+pub fn unpinned_tray(st: &State, bar: &Bar) -> Vec<usize> {
+    if bar.tray_pins.is_empty() {
+        return vec![];
+    }
+    ordered_tray(st, bar, st.tray.iter().enumerate().filter(|(i, _)| tray_shown(st, *i)).filter(|(i, _)| !st.tray_keys.get(*i).is_some_and(|k| bar.tray_pins.contains(k))).map(|(i, _)| i))
 }
 
 pub fn size(st: &State, bar: &Bar, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
@@ -509,7 +528,18 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
                     s.alt = Act::TrayMenu(i);
                     s.tip = Some(tip.clone());
+                    s.drag = st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned();
                     ui.picture(&IconRef::File(format!("tray:{i}")), q);
+                });
+                f.gap(2.0);
+            }
+            if bar.tray_all && !unpinned_tray(st, bar).is_empty() {
+                f.gap(4.0);
+                f.add(26.0, |ui, r| {
+                    let q = r.center(22.0, 22.0);
+                    let s = ui.spot(q, tr("Show all items"), 11.0, Act::Toggle(What::Widget(Island::Tray)));
+                    s.tip = Some(tr("Show all items").into());
+                    ui.p.icon(g::MORE, q, 15.0, c.dim);
                 });
                 f.gap(2.0);
             }

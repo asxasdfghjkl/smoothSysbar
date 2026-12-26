@@ -87,13 +87,14 @@ pub enum Page {
     Weather,
     Github,
     Battery,
+    Tray,
 }
 impl Page {
     /// Categories of the settings sidebar. Island settings are opened from their island instead.
     pub const ALL: [Page; 7] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Keys, Page::Privacy, Page::About];
     /// Every page, also the ones reached from islands; used for rendering views.
-    pub const EVERY: [Page; 13] =
-        [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Keys, Page::Ai, Page::Weather, Page::Github, Page::Battery, Page::Privacy, Page::About];
+    pub const EVERY: [Page; 14] =
+        [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Keys, Page::Ai, Page::Weather, Page::Github, Page::Battery, Page::Tray, Page::Privacy, Page::About];
 }
 
 /// The settings page of an island, when it has one of its own.
@@ -104,6 +105,7 @@ pub fn island_settings_page(i: Island) -> Option<Page> {
         Island::Ai => Some(Page::Ai),
         Island::Github => Some(Page::Github),
         Island::Battery => Some(Page::Battery),
+        Island::Tray => Some(Page::Tray),
         _ => None,
     }
 }

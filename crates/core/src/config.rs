@@ -191,6 +191,10 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Keys of tray icons shown directly on the bar's System tray island.
     pub tray_pins: Vec<String>,
+    /// Order of tray icon keys; missing keys follow in the taskbar's order.
+    pub tray_order: Vec<String>,
+    /// Show a button on the tray island that opens the unpinned icons.
+    pub tray_all: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -355,6 +359,8 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            tray_order: vec![],
+            tray_all: false,
         }
     }
 }
@@ -604,6 +610,8 @@ fn repair_bar(bar: &mut Bar) {
     }
     let mut seen = std::collections::HashSet::new();
     bar.tray_pins.retain(|k| !k.is_empty() && seen.insert(k.clone()));
+    let mut seen = std::collections::HashSet::new();
+    bar.tray_order.retain(|k| !k.is_empty() && seen.insert(k.clone()));
 }
 fn repair_home(home: &mut Home) {
     home.focus_minutes = home.focus_minutes.clamp(1, 240);
@@ -684,11 +692,16 @@ mod tests {
         let mut c = Config::default();
         c.bar.order.push(Island::Tray);
         c.bar.tray_pins = vec!["a".into(), "a".into(), "".into()];
+        c.bar.tray_all = true;
+        c.bar.tray_order = vec!["b".into(), "b".into(), "".into()];
         c.repair();
         assert_eq!(c.bar.tray_pins, vec!["a"]);
+        assert_eq!(c.bar.tray_order, vec!["b"]);
+        assert!(c.bar.tray_all);
         c.bar.order.retain(|i| *i != Island::Tray);
         c.repair();
         assert!(c.bar.tray_pins.is_empty());
+        assert!(!c.bar.tray_order.is_empty());
     }
     #[test]
     fn one_bad_value_costs_one_value() {
