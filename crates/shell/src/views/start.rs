@@ -95,6 +95,14 @@ fn recent(st: &State) -> usize {
 }
 
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
+    if let Some(path) = id.strip_prefix(smooth_core::config::FOLDER_PIN) {
+        let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| path.to_string());
+        let q = r.inset(4.0, 3.0);
+        ui.spot(q, &name, 16.0, Act::Url(path.into())).alt = Act::Open(What::Menu(Menu::StartFolder(path.into())));
+        ui.picture(&IconRef::File(path.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
+        ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+        return;
+    }
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
     ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));

@@ -82,15 +82,34 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
 }
 /// After something was pinned or unpinned, with the results still on the screen.
 pub fn pins_changed(st: &mut State) {
-    let more: Vec<_> = st.results.iter().map(|h| if let Act::Launch(id) = &h.act { Some(with_app(st, id).concat()) } else { None }).collect();
+    let more: Vec<_> = st
+        .results
+        .iter()
+        .map(|h| match &h.act {
+            Act::Launch(id) => Some(with_app(st, id).concat()),
+            Act::Url(p) if h.more.iter().any(|m| matches!(m.2, Act::StartPin(..))) => Some(file_more(st, p, true)),
+            _ => None,
+        })
+        .collect();
     for (h, more) in st.results.iter_mut().zip(more) {
-        h.more = more.unwrap_or(std::mem::take(&mut h.more));
+        if let Some(more) = more {
+            h.more = more;
+        }
     }
 }
-pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
+fn file_more(st: &State, path: &str, folder: bool) -> Vec<(char, &'static str, Act)> {
+    let mut v = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(path.into())), (g::COPY, tr("Copy the path"), Act::Copy(path.into()))];
+    if folder {
+        let key = format!("{}{path}", smooth_core::config::FOLDER_PIN);
+        let pinned = crate::views::start::pinned(st, &st.cfg.bar).contains(&key);
+        v.push(if pinned { (g::UNPIN, tr("Unpin from Start"), Act::StartPin(key, false)) } else { (g::PIN, tr("Pin to Start"), Act::StartPin(key, true)) });
+    }
+    v
+}
+pub fn file_hit(st: &State, f: &smooth_platform::files::Hit) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
-    h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
+    h.more = file_more(st, &f.path, f.folder);
     h
 }
 
@@ -201,6 +220,20 @@ mod tests {
         pins_changed(&mut st);
         assert!(can(&st, false) && !can(&st, true));
         assert!(st.results.iter().filter(|h| !matches!(h.act, Act::Launch(_))).all(|h| h.more.is_empty()));
+    }
+    #[test]
+    fn folders_can_be_pinned_to_start() {
+        let mut st = state();
+        let folder = smooth_platform::files::Hit { name: "Projects".into(), path: r"D:\Projects".into(), folder: true };
+        st.results = vec![file_hit(&st, &folder)];
+        let key = format!("{}{}", smooth_core::config::FOLDER_PIN, folder.path);
+        let has = |st: &State, on: bool| st.results[0].more.iter().any(|m| matches!(&m.2, Act::StartPin(k, x) if *k == key && *x == on));
+        assert!(has(&st, true) && !has(&st, false));
+        st.cfg.bar.start_pins = Some(vec![key.clone()]);
+        pins_changed(&mut st);
+        assert!(has(&st, false) && !has(&st, true));
+        let file = smooth_platform::files::Hit { name: "notes.txt".into(), path: r"D:\notes.txt".into(), folder: false };
+        assert!(!file_hit(&st, &file).more.iter().any(|m| matches!(m.2, Act::StartPin(..))));
     }
     #[test]
     fn an_app_can_be_found_and_removed() {

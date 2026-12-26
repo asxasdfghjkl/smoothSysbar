@@ -76,6 +76,16 @@ fn items(st: &State, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::StartFolder(path) => {
+            let key = format!("{}{path}", smooth_core::config::FOLDER_PIN);
+            vec![
+                i(g::WINDOW, tr("Open"), Act::Url(path.clone())),
+                i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())),
+                i(g::COPY, tr("Copy the path"), Act::Copy(path.clone())),
+                None,
+                i(g::UNPIN, tr("Unpin from Start"), Act::StartPin(key, false)),
+            ]
+        }
         Menu::Uninstall(id) => {
             // The question comes first, right under the pointer, so a second click hits nothing.
             let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };

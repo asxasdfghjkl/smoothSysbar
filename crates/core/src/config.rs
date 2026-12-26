@@ -85,6 +85,9 @@ impl Engine {
     }
 }
 
+/// Pinned folders in Start go by their path with this in front.
+pub const FOLDER_PIN: &str = "folder:";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Island {

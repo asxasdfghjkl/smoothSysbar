@@ -940,7 +940,8 @@ impl App {
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
-                    st.results.extend(v.iter().map(crate::search::file_hit));
+                    let hits: Vec<_> = v.iter().map(|f| crate::search::file_hit(st, f)).collect();
+                    st.results.extend(hits);
                     crate::search::sort(&mut st.results);
                     self.dirty |= topic::SEARCH;
                 }

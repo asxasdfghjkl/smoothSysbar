@@ -81,6 +81,12 @@ pub fn match_app(aumid: &str, exe: &str, apps: &[(&str, &str)]) -> Option<usize>
 pub fn mend(pins: &[String], shortcuts: &[(String, String)], apps: &[(&str, &str)]) -> Vec<String> {
     let mut out: Vec<String> = vec![];
     for p in pins {
+        if p.starts_with(crate::config::FOLDER_PIN) {
+            if !out.contains(p) {
+                out.push(p.clone());
+            }
+            continue;
+        }
         let known = apps.iter().any(|a| a.0 == p);
         let exe = if p.contains(":\\") { p } else { shortcuts.iter().find(|s| s.0 == *p).map_or("", |s| &s.1) };
         let app = if known { None } else { match_app("", exe, apps) };
@@ -138,6 +144,8 @@ mod tests {
         assert_eq!(good, s(&["Edge", "Steam", "Vpn", "Gone", r"C:\other.exe", r"D:\only.exe"]));
         assert_eq!(mend(&good, &shortcuts, &apps), good);
         assert_eq!(mend(&pins, &shortcuts, &[]), pins, "before the apps are known");
+        let folder = format!("{}C:\\Users\\me\\Projects", crate::config::FOLDER_PIN);
+        assert_eq!(mend(std::slice::from_ref(&folder), &shortcuts, &apps), [folder]);
     }
     #[test]
     fn pins_that_come_late_still_lead() {

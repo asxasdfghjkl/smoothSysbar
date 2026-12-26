@@ -60,6 +60,8 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
+    /// A folder pinned to Start.
+    StartFolder(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
