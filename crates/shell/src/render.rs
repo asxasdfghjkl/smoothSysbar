@@ -580,13 +580,14 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         generated_at: st.now * 1000,
         devices: vec![
             hub("logitech:0AC4:FF", "Logitech G535", Some(82), true, true, "headset", "wireless24", 50),
-            hub("rapoo:1462", "Rapoo VT3 V2", Some(34), false, true, "mouse", "wireless24", 20),
+            hub("rapoo:1462", "Rapoo VT3 V2", Some(18), false, true, "mouse", "wireless24", 20),
             hub("flydigi:2401", "Vader 5 Pro", Some(70), false, true, "gamepad", "wired", 20),
             hub("tsg908:026F", "Taidu TSG908", None, false, false, "mouse", "wireless24", 20),
         ],
     });
     st.cfg.battery.names.insert("logitech:0AC4:FF".into(), "G535 耳機".into());
     st.cfg.battery.icons.insert("tsg908:026F".into(), "keyboard".into());
+    st.cfg.battery.all_on_bar = true;
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
     st.mode = Some(os::power::Mode::Balanced);
     st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];

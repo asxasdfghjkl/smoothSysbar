@@ -554,7 +554,8 @@ pub fn hub_name<'a>(st: &'a State, d: &'a HubDevice) -> &'a str {
     st.cfg.battery.names.get(&d.id).map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(d.name.as_str())
 }
 
-fn hub_icon_glyph(kind: &str, choice: Option<&str>) -> char {
+/// The built-in icon of a device: the chosen kind, or the one its kind calls for.
+pub fn hub_icon_glyph(kind: &str, choice: Option<&str>) -> char {
     match choice {
         Some("mouse") => g::MOUSE,
         Some("keyboard") => g::KEYBOARD,

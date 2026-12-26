@@ -260,20 +260,6 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
         g::BATTERY[i.min(10)]
     }
 }
-/// The battery icon of a device Battery Hub knows, charging or not; unknown when there is no level.
-pub fn hub_glyph(level: Option<u8>, charging: bool) -> char {
-    match level {
-        Some(l) => {
-            let i = ((l as usize + 5) / 10).min(10);
-            if charging {
-                g::CHARGING[i]
-            } else {
-                g::BATTERY[i]
-            }
-        }
-        None => g::BATTERY[10],
-    }
-}
 
 fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
     let c = f.c;
@@ -487,19 +473,27 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             } else {
                 for (n, d) in listed.iter().enumerate() {
                     if n > 0 {
-                        f.gap(8.0);
+                        f.gap(12.0);
                     }
                     let level = d.reading();
-                    let col = if d.low() {
-                        c.bad
-                    } else if d.charging {
-                        c.good
-                    } else {
-                        c.text
-                    };
-                    f.icon(hub_glyph(level, d.charging), 17.0, col);
-                    f.gap(3.0);
-                    f.sized(&format!("{}%", level.unwrap_or(0)), "100%", 12.5, 400, c.dim);
+                    let low = d.low();
+                    let col = if low { c.bad } else { c.text };
+                    let choice = st.cfg.battery.icons.get(&d.id).map(|s| s.as_str()).filter(|s| !s.is_empty());
+                    match choice.filter(|s| s.contains(":\\")) {
+                        Some(path) => {
+                            let path = path.to_string();
+                            f.add(20.0, |ui, r| ui.picture(&IconRef::File(path), r.center(18.0, 18.0)));
+                        }
+                        None => f.icon(crate::views::widgets::hub_icon_glyph(&d.kind, choice), 16.0, if low { c.bad } else { c.dim }),
+                    }
+                    f.gap(6.0);
+                    f.text(crate::views::widgets::hub_name(st, d), 13.0, 600, col);
+                    f.gap(6.0);
+                    f.sized(&format!("{}%", level.unwrap_or(0)), "100%", 13.0, 600, col);
+                    if d.charging {
+                        f.gap(3.0);
+                        f.icon(g::BOLT, 12.0, c.good);
+                    }
                 }
             }
         }
