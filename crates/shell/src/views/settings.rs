@@ -337,8 +337,8 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             let bar = display.map_or(&cfg.bar, |d| cfg.bar_for(&d.key));
             l.section(tr("Position"));
+            l.switch(tr("Show toolbar"), "", bar.shown, bar_act(&screen, |b| b.shown ^= true));
             l.pick(tr("Place on the screen"), "", picks_bar!(screen, bar.edge, edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
-            l.switch(tr("On every screen"), "", cfg.bar.all_screens, Act::Set(Rc::new(|c| c.bar.all_screens ^= true)));
             l.pick(
                 tr("Hide by itself"),
                 tr("Touch the edge of the screen to bring it back"),

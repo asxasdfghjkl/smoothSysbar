@@ -1086,8 +1086,7 @@ impl App {
     fn monitors(&self) -> Vec<util::Monitor> {
         let all = util::monitors();
         match self.run.screens {
-            0 if self.st.cfg.bar.all_screens => all,
-            0 => all.into_iter().take(1).collect(),
+            0 => all,
             bits => all.into_iter().enumerate().filter(|(n, _)| bits >> n & 1 == 1).map(|m| m.1).collect(),
         }
     }
@@ -1179,13 +1178,16 @@ impl App {
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
-        let follows = self.st.cfg.bar.hide == Hide::Covered || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).hide == Hide::Covered);
+        let follows = self.st.displays.iter().any(|d| {
+            let bar = self.st.cfg.bar_for(&d.key);
+            bar.shown && bar.hide == Hide::Covered
+        });
         wins::FOLLOW.store(follows, Relaxed);
         let base = self.st.cfg.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             let on = base && {
                 let bar = s.bar_for(&self.st);
-                bar.reserve_space && bar.hide == Hide::Never
+                bar.shown && bar.reserve_space && bar.hide == Hide::Never
             };
             s.reserve(&self.st, on);
         }
@@ -1307,11 +1309,16 @@ impl App {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id);
             self.screens[n].keep_off(&self.st, full);
-            let hide = self.st.cfg.bar_for(&self.screens[n].key).hide;
+            let bar = self.st.cfg.bar_for(&self.screens[n].key);
+            let (shown, hide) = (bar.shown, bar.hide);
             let s = &self.screens[n];
             let away = full || hide == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
-            if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
+            if !shown {
+                if self.revealed == Some(id) {
+                    self.revealed = None;
+                }
+            } else if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
                 self.after(Tick::Look, 400);
             }
@@ -1324,19 +1331,27 @@ impl App {
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
             let pill = s.bar_for(&self.st).order.contains(&Island::Pill);
-            let side = Side::of(Scene {
-                away,
-                revealed: self.revealed == Some(id),
-                used: panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo,
-                news: pointed || shot || pill && self.news(full),
-            });
+            let side = if !shown {
+                if panel == Some(true) {
+                    Side::Panel
+                } else {
+                    Side::Gone
+                }
+            } else {
+                Side::of(Scene {
+                    away,
+                    revealed: self.revealed == Some(id),
+                    used: panel == Some(false) && !shot || panel.is_none() && menu,
+                    middle: panel == Some(true) || cargo,
+                    news: pointed || shot || pill && self.news(full),
+                })
+            };
             if s.side != side {
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
                 self.dirty |= topic::CLOCK;
             }
-            if pointed {
+            if pointed && shown {
                 self.after(Tick::Look, 400);
             }
         }
@@ -1839,8 +1854,8 @@ impl App {
             self.after(Tick::Restyle, 25);
         }
         let keys: Vec<String> = self.st.displays.iter().map(|d| d.key.clone()).collect();
-        let edge_changed = was.bar.edge != now.bar.edge || keys.iter().any(|k| was.bar_for(k).edge != now.bar_for(k).edge);
-        if was.general.size != now.general.size || edge_changed || was.bar.all_screens != now.bar.all_screens {
+        let edges = was.bar.edge != now.bar.edge || keys.iter().any(|k| was.bar_for(k).edge != now.bar_for(k).edge);
+        if was.general.size != now.general.size || edges {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
@@ -1862,6 +1877,10 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        }
+        let shown_changed = was.bar.shown != now.bar.shown || keys.iter().any(|k| was.bar_for(k).shown != now.bar_for(k).shown);
+        if shown_changed {
+            self.reserve();
         }
         if was.weather.town != now.weather.town {
             self.st.weather = None;

@@ -505,6 +505,7 @@ Screen {} · Profile: {} = 螢幕 {} · 配置：{}
 This screen = 此螢幕
 Changes to the bar and home panel apply at once and are saved to the profile used by this screen. = 在「工具列」與「首頁面板」的變更會馬上套用，並儲存到這個螢幕使用的配置。
 System tray = 系統匣
+Show toolbar = 顯示工具列
 Alignment = 對齊方式
 Centered = 置中
 Left aligned to Start = 靠左對齊開始按鈕

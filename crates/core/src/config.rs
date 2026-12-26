@@ -182,7 +182,8 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
-    pub all_screens: bool,
+    /// Whether the bar is shown on the screen using this layout.
+    pub shown: bool,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -355,7 +356,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
-            all_screens: true,
+            shown: true,
             hide: Hide::Never,
             reserve_space: true,
             magnify: true,

@@ -505,6 +505,7 @@ Screen {} · Profile: {} = Ekran {} · Profil: {}
 This screen = Ten ekran
 Changes to the bar and home panel apply at once and are saved to the profile used by this screen. = Zmiany na pasku i panelu głównym działają od razu i są zapisywane w profilu używanym przez ten ekran.
 System tray = Zasobnik systemowy
+Show toolbar = Pokaż pasek
 Alignment = Wyrównanie
 Centered = Wyśrodkowane
 Left aligned to Start = Do lewej przy przycisku Start
