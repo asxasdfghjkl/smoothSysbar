@@ -323,6 +323,16 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
                 self.dirty |= topic::SOUND;
             }
+            Act::Input(id) => {
+                self.st.sound.input.clone_from(&id);
+                let _ = self.to.audio.send(audio::Cmd::InputDevice(id));
+                self.dirty |= topic::SOUND;
+            }
+            Act::Spatial(id) => {
+                self.st.sound.spatial.clone_from(&id);
+                let _ = self.to.audio.send(audio::Cmd::Spatial(id));
+                self.dirty |= topic::SOUND;
+            }
             Act::Mute => {
                 self.st.sound.muted ^= true;
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);

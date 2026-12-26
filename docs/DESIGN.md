@@ -273,9 +273,13 @@ The settings sidebar keeps only global categories (General, Profiles, Appearance
 ## Tray icons
 
 `bar.tray_pins` keeps `tray::Icon::key()` values, made of the owner program and the icon's GUID or callback id, so pins
-survive restarts. `Island::Tray` paints those icons directly on the bar; while the island is on and no pins are saved, all
+survive restarts. `Island::Tray` paints those icons as sprites on the bar, so the one being dragged follows the pointer and the others glide to their new order; while the island is on and no pins are saved, all
 icons from "In the background" show there. Pinned icons are left out of Quick settings' "In the background" list, and
 switching off the System tray island clears its pins. Individual switches in Settings → Bar move icons between the two.
+
+## Sound
+
+Quick settings puts a button for the current output device at the right end of the volume bar; it opens the Sound panel. That panel lists the outputs, the microphones (input choice and microphone volume), the spatial sound formats the output offers, and per-app volumes. The audio thread follows both the default render and capture endpoints; microphones come from `EnumAudioEndpoints(eCapture)` and their level through the capture endpoint's `IAudioEndpointVolume`. Spatial formats are read from the endpoint property store (its descriptor values and the chosen format under `{8a845654-d6c3-4cd7-b4eb-243d4bd99032},2`) and switched through `IPolicyConfig::SetPropertyValue`, because the WinRT `SpatialAudioDeviceConfiguration` API reports spatial audio unsupported here.
 
 ## Files
 

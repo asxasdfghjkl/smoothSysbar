@@ -24,6 +24,17 @@ fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor).or(st.screens.first())
 }
 
+fn sound_height(st: &State) -> f32 {
+    let s = &st.sound;
+    let mut h = 28.0 + s.devices.len() as f32 * 44.0 + 12.0;
+    h += 28.0 + if s.inputs.is_empty() { 40.0 } else { s.inputs.len() as f32 * 44.0 } + 6.0 + 38.0 + 12.0;
+    if !s.spatials.is_empty() {
+        h += 28.0 + (1 + s.spatials.len()) as f32 * 40.0 + 12.0;
+    }
+    h += 28.0 + 4.0 + if s.sessions.is_empty() { 40.0 } else { s.sessions.len() as f32 * 56.0 };
+    h
+}
+
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
@@ -32,7 +43,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
-        Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + st.sound.sessions.len().max(1) as f32 * 56.0).min(620.0),
+        Quick::Sound => (PAD * 2.0 + 48.0 + sound_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
     (W, h.min(ctx.h - 24.0))
@@ -48,7 +59,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             let mut a = a;
             head(ui, &mut a, tr("Sound"), None);
             let st = ui.st;
-            ui.out.body = Some((a, 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + st.sound.sessions.len().max(1) as f32 * 56.0));
+            ui.out.body = Some((a, sound_height(st)));
         }
         Quick::Power => power(ui, a),
     }
@@ -155,7 +166,18 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.slider(a.cut_top(38.0), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
         a.cut_top(10.0);
     }
-    ui.slider(a.cut_top(38.0), if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
+    let mut row = a.cut_top(38.0);
+    let pick = row.cut_right(38.0);
+    row.cut_right(8.0);
+    ui.slider(row, if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
+    let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
+    let b = pick.center(36.0, 36.0);
+    ui.p.fill(b, 12.0, c.card);
+    let glyph = if out.is_some_and(|d| d.headphones) { g::HEADPHONES } else { g::SPEAKER };
+    ui.p.icon(glyph, b.center(20.0, 20.0), 15.0, c.text);
+    let name = out.map_or(tr("No output"), |d| d.name.as_str());
+    let s = ui.spot(b, &format!("{}: {name}", tr("Sound")), 11.0, Act::Open(What::Quick(Quick::Sound)));
+    s.tip = Some(name.to_string());
     a.cut_top(10.0);
 
     let focus = st.timer.as_ref().is_some_and(|t| t.focus);
@@ -368,6 +390,29 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 choice(ui, r, &d.name, d.id == st.sound.device, Act::Output(d.id.clone()));
             }
             a.cut_top(12.0);
+            ui.text(tr("Microphone"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+            if st.sound.inputs.is_empty() {
+                ui.text(tr("No microphone"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.faint);
+            } else {
+                for d in &st.sound.inputs {
+                    let r = a.cut_top(44.0).inset(0.0, 2.0);
+                    choice(ui, r, &d.name, d.id == st.sound.input, Act::Input(d.id.clone()));
+                }
+            }
+            a.cut_top(6.0);
+            let mic = if st.sound.mic_muted { 0.0 } else { st.sound.mic_volume };
+            ui.slider(a.cut_top(38.0), mic, Some(g::MIC), tr("Microphone"), Slide::MicVolume);
+            a.cut_top(12.0);
+            if !st.sound.spatials.is_empty() {
+                ui.text(tr("Sound effects"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
+                let r = a.cut_top(40.0).inset(0.0, 2.0);
+                choice(ui, r, tr("Off"), st.sound.spatial.is_empty(), Act::Spatial(String::new()));
+                for sp in &st.sound.spatials {
+                    let r = a.cut_top(40.0).inset(0.0, 2.0);
+                    choice(ui, r, &sp.name, sp.id == st.sound.spatial, Act::Spatial(sp.id.clone()));
+                }
+                a.cut_top(12.0);
+            }
             ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
             a.cut_top(4.0);
             if st.sound.sessions.is_empty() {

@@ -545,6 +545,16 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         device: "a".into(),
         devices: vec![dev("a", "Headphones", true), dev("b", "Desk speakers", false)],
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
+        input: "c".into(),
+        inputs: vec![dev("c", "Desk microphone", false), dev("d", "Headset microphone", false)],
+        mic_volume: 0.68,
+        mic_muted: false,
+        spatial: "B53D940CB84648319F76D102B9B725A0".into(),
+        spatials: vec![
+            os::audio::Spatial { id: "B53D940CB84648319F76D102B9B725A0".into(), name: "Windows Sonic".into() },
+            os::audio::Spatial { id: "1459AC38387549BFBB590FE80F4D395D".into(), name: "Dolby Atmos for Headphones".into() },
+            os::audio::Spatial { id: "4444ACB08DC04C2CA0D82C76DB470F86".into(), name: "DTS Headphone:X".into() },
+        ],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
     let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery };

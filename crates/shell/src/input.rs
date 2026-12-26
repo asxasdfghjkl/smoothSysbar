@@ -39,7 +39,7 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize),
     /// A tray icon being moved along the System tray island.
-    Tray(String),
+    Tray(String, isize),
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -134,7 +134,7 @@ impl App {
                         let place = *place;
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Tray), place, None);
-                        self.grab = Grab::Tray(key);
+                        self.grab = Grab::Tray(key, h);
                         self.drag_tray(n, x);
                     }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
@@ -461,7 +461,7 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
-            Grab::Tray(..) => {}
+            Grab::Tray(..) => self.drop_tray(n),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -490,7 +490,11 @@ impl App {
                     self.drop_app(n, &id);
                 }
             }
-            Grab::Tray(..) => {}
+            Grab::Tray(_, win) => {
+                if let Some(n) = self.index(win) {
+                    self.drop_tray(n);
+                }
+            }
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -515,6 +519,11 @@ impl App {
                 }
                 (self.st.sound.volume, self.st.sound.muted) = (v, false);
                 let _ = self.to.audio.send(audio::Cmd::Volume(v));
+                self.dirty |= topic::SOUND;
+            }
+            Slide::MicVolume => {
+                (self.st.sound.mic_volume, self.st.sound.mic_muted) = (v, v <= 0.001);
+                let _ = self.to.audio.send(audio::Cmd::MicVolume(v));
                 self.dirty |= topic::SOUND;
             }
             Slide::App(exe) => {
@@ -596,9 +605,21 @@ impl App {
             self.set(|c| c.bar_for_mut(&key).order = order);
         }
     }
+    fn drop_tray(&mut self, n: usize) {
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Tray), |_, s| s.page.held = None);
+        self.dirty |= topic::VIEW;
+    }
     fn drag_tray(&mut self, n: usize, x: f32) {
-        let Grab::Tray(key) = &self.grab else { return };
+        let Grab::Tray(key, _) = &self.grab else { return };
         let key = key.clone();
+        let pic = self.st.tray_keys.iter().position(|k| *k == key).map(|i| format!("tray:{i}"));
+        let scale = self.screens[n].scale;
+        if let Some(pic) = &pic {
+            let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Tray), |_, s| {
+                s.page.held = Some(pic.clone());
+                s.page.carry(pic, x - s.rect.x, scale)
+            });
+        }
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Tray)) else { return };
         let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect();
         let Some(from) = centres.iter().position(|c| c.0 == key) else { return };

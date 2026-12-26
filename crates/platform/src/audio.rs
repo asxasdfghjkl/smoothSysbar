@@ -10,6 +10,7 @@ use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::Media::Audio::*;
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::*;
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -27,6 +28,12 @@ pub struct Session {
     pub playing: bool,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
+pub struct Spatial {
+    /// GUID of the format, as 32 uppercase hex digits; empty is off.
+    pub id: String,
+    pub name: String,
+}
+#[derive(Clone, Debug, PartialEq, Default)]
 pub struct Sound {
     pub volume: f32,
     pub muted: bool,
@@ -34,6 +41,14 @@ pub struct Sound {
     pub device: String,
     pub devices: Vec<Device>,
     pub sessions: Vec<Session>,
+    /// Id of the microphone in use; empty when there is none.
+    pub input: String,
+    pub inputs: Vec<Device>,
+    pub mic_volume: f32,
+    pub mic_muted: bool,
+    /// Spatial sound format of the output in use; empty is off.
+    pub spatial: String,
+    pub spatials: Vec<Spatial>,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -43,6 +58,10 @@ pub enum Cmd {
     Step(i32),
     ToggleMute,
     Device(String),
+    MicVolume(f32),
+    InputDevice(String),
+    /// Spatial sound format GUID; empty switches it off.
+    Spatial(String),
     Session(String, f32),
     SessionMute(String, bool),
     /// Keep the per-app list fresh; only while someone is looking at it.
@@ -60,10 +79,14 @@ unsafe trait IPolicyConfig: IUnknown {
     fn g(&self) -> HRESULT;
     fn h(&self) -> HRESULT;
     fn i(&self) -> HRESULT;
-    fn j(&self) -> HRESULT;
+    fn SetPropertyValue(&self, id: PCWSTR, fx: BOOL, key: *const PROPERTYKEY, pv: *const PROPVARIANT) -> HRESULT;
     fn SetDefaultEndpoint(&self, id: PCWSTR, role: ERole) -> HRESULT;
 }
 const POLICY: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+/// The spatial sound format chosen for an endpoint (a 24-byte blob: 8 bytes, then its GUID).
+const SPATIAL_KEY: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x8a845654_d6c3_4cd7_b4eb_243d4bd99032), pid: 2 };
+/// Descriptors of the spatial sound formats an endpoint can use, one value per format.
+const SPATIAL_FORMATS: GUID = GUID::from_u128(0xa45429a4_aa63_4480_b7f8_3f2552daee93);
 
 #[implement(IAudioEndpointVolumeCallback, IMMNotificationClient)]
 struct Listener(Sender<Cmd>);
@@ -89,6 +112,7 @@ impl IMMNotificationClient_Impl for Listener_Impl {
         Ok(())
     }
     fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> Result<()> {
+        let _ = self.0.send(Cmd::Refresh);
         Ok(())
     }
 }
@@ -96,9 +120,9 @@ impl IMMNotificationClient_Impl for Listener_Impl {
 fn enumerator() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
-fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
+fn devices(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Vec<Device>> {
     unsafe {
-        let c = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        let c = e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
         let mut out = vec![];
         for i in 0..c.GetCount()? {
             let d = c.Item(i)?;
@@ -108,6 +132,115 @@ fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
             out.push(Device { id: take(d.GetId()?), name: p.GetValue(&key)?.to_string(), headphones: matches!(form as i32, 3 | 5) });
         }
         Ok(out)
+    }
+}
+
+fn guid_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02X}")).collect()
+}
+fn guid_bytes(id: &str) -> Option<[u8; 16]> {
+    if id.len() != 32 {
+        return None;
+    }
+    let mut out = [0u8; 16];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = u8::from_str_radix(id.get(i * 2..i * 2 + 2)?, 16).ok()?;
+    }
+    Some(out)
+}
+fn blob(pv: &PROPVARIANT) -> Vec<u8> {
+    unsafe {
+        let a = &pv.Anonymous.Anonymous;
+        if a.vt.0 != 65 {
+            return vec![];
+        }
+        let b = a.Anonymous.blob;
+        if b.cbSize == 0 || b.cbSize > 8192 || b.pBlobData.is_null() {
+            return vec![];
+        }
+        std::slice::from_raw_parts(b.pBlobData, b.cbSize as usize).to_vec()
+    }
+}
+fn utf16_name(data: &[u8]) -> String {
+    let mut u = vec![];
+    for c in data.as_chunks::<2>().0 {
+        let v = u16::from_le_bytes(*c);
+        if v == 0 {
+            break;
+        }
+        u.push(v);
+    }
+    String::from_utf16_lossy(&u)
+}
+/// The spatial format chosen for an endpoint, and the ones it offers.
+fn spatials(d: &IMMDevice) -> (String, Vec<Spatial>) {
+    let mut current = String::new();
+    let mut list = Vec::new();
+    unsafe {
+        let Ok(store) = d.OpenPropertyStore(STGM_READ) else { return (current, list) };
+        let Ok(n) = store.GetCount() else { return (current, list) };
+        for i in 0..n {
+            let mut key = PROPERTYKEY { fmtid: GUID::from_u128(0), pid: 0 };
+            if store.GetAt(i, &mut key).is_err() {
+                continue;
+            }
+            if key.fmtid == SPATIAL_KEY.fmtid && key.pid == SPATIAL_KEY.pid {
+                if let Ok(pv) = store.GetValue(&key) {
+                    let data = blob(&pv);
+                    if data.len() >= 24 {
+                        current = guid_hex(&data[8..24]);
+                    }
+                }
+            } else if key.fmtid == SPATIAL_FORMATS {
+                if let Ok(pv) = store.GetValue(&key) {
+                    let data = blob(&pv);
+                    if data.len() >= 66 {
+                        let at = data.len() - 66;
+                        let id = guid_hex(&data[at..at + 16]);
+                        let name = utf16_name(&data);
+                        if !name.is_empty() && !id.is_empty() {
+                            list.push(Spatial { id, name });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if current.bytes().all(|c| c == b'0') {
+        current.clear();
+    }
+    list.sort_by_key(|a| a.name.to_lowercase());
+    (current, list)
+}
+fn set_default(id: &str) {
+    unsafe {
+        if let Ok(p) = CoCreateInstance::<_, IPolicyConfig>(&POLICY, None, CLSCTX_ALL) {
+            let id = HSTRING::from(id);
+            for role in [eConsole, eMultimedia, eCommunications] {
+                let _ = p.SetDefaultEndpoint(PCWSTR(id.as_ptr()), role).ok();
+            }
+        }
+    }
+}
+fn set_spatial(endpoint: &str, target: &str) {
+    unsafe {
+        let wide: Vec<u16> = endpoint.encode_utf16().chain(std::iter::once(0)).collect();
+        let Ok(p) = CoCreateInstance::<_, IPolicyConfig>(&POLICY, None, CLSCTX_ALL) else { return };
+        if target.is_empty() {
+            let pv = PROPVARIANT::default();
+            let _ = p.SetPropertyValue(PCWSTR(wide.as_ptr()), BOOL(0), &SPATIAL_KEY, &pv);
+            return;
+        }
+        let Some(g) = guid_bytes(target) else { return };
+        let mut data = [0u8; 24];
+        data[8..].copy_from_slice(&g);
+        let mut pv = PROPVARIANT::default();
+        let bytes = &mut pv as *mut PROPVARIANT as *mut u8;
+        *(bytes as *mut i32) = 65;
+        *(bytes.add(8) as *mut u32) = 24;
+        *(bytes.add(16) as *mut *mut u8) = data.as_mut_ptr();
+        let _ = p.SetPropertyValue(PCWSTR(wide.as_ptr()), BOOL(0), &SPATIAL_KEY, &pv);
+        std::mem::forget(pv);
     }
 }
 
@@ -157,6 +290,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
         let on_device: IMMNotificationClient = Listener(own.clone()).into();
         let _ = e.RegisterEndpointNotificationCallback(&on_device);
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
+        let mut mic: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
         let mut last = Sound::default();
         let mut watch = false;
         let mut next = Cmd::Refresh;
@@ -173,6 +307,19 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     if let Ok(v) = d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                         let _ = v.RegisterControlChangeNotify(&on_volume);
                         open = Some((d, v, id.clone()));
+                    }
+                }
+            }
+            let capture = e.GetDefaultAudioEndpoint(eCapture, eConsole).ok();
+            let in_id = capture.as_ref().and_then(|d| d.GetId().ok()).map(take).unwrap_or_default();
+            if mic.as_ref().map_or("", |o| o.2.as_str()) != in_id {
+                if let Some(o) = mic.take() {
+                    let _ = o.1.UnregisterControlChangeNotify(&on_volume);
+                }
+                if let Some(d) = capture {
+                    if let Ok(v) = d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                        let _ = v.RegisterControlChangeNotify(&on_volume);
+                        mic = Some((d, v, in_id.clone()));
                     }
                 }
             }
@@ -206,25 +353,30 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     _ => {}
                 }
             }
-            match &next {
-                Cmd::Device(id) => {
-                    if let Ok(p) = CoCreateInstance::<_, IPolicyConfig>(&POLICY, None, CLSCTX_ALL) {
-                        let id = HSTRING::from(id);
-                        for role in [eConsole, eMultimedia, eCommunications] {
-                            let _ = p.SetDefaultEndpoint(PCWSTR(id.as_ptr()), role).ok();
-                        }
-                    }
+            if let Some((_, v, _)) = &mic {
+                if let Cmd::MicVolume(x) = &next {
+                    let _ = v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null());
+                    let _ = v.SetMute(*x <= 0.001, std::ptr::null());
                 }
+            }
+            match &next {
+                Cmd::Device(id) | Cmd::InputDevice(id) => set_default(id),
+                Cmd::Spatial(target) => set_spatial(&id, target),
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), ..Default::default() };
+            let mut now = Sound { device: id, devices: devices(&e, eRender).unwrap_or_default(), input: in_id, inputs: devices(&e, eCapture).unwrap_or_default(), ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());
+                (now.spatial, now.spatials) = spatials(d);
                 if watch {
                     now.sessions = sessions(d);
                 }
+            }
+            if let Some((_, v, _)) = &mic {
+                now.mic_volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
+                now.mic_muted = v.GetMute().is_ok_and(|m| m.as_bool());
             }
             if now != last {
                 last = now.clone();
@@ -242,7 +394,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
             while let Ok(c) = rx.try_recv() {
                 match (&next, &c) {
                     (_, Cmd::Refresh) => {}
-                    (Cmd::Refresh, _) | (Cmd::Volume(_), Cmd::Volume(_)) => next = c,
+                    (Cmd::Refresh, _) | (Cmd::Volume(_), Cmd::Volume(_)) | (Cmd::MicVolume(_), Cmd::MicVolume(_)) => next = c,
                     (Cmd::Session(a, _), Cmd::Session(b, _)) if a == b => next = c,
                     (Cmd::Step(a), Cmd::Step(b)) => next = Cmd::Step(a + b),
                     _ => {
@@ -375,6 +527,15 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spatial_guids_and_names_round_trip() {
+        let g = [0x0C, 0x94, 0x3D, 0xB5, 0x46, 0xB8, 0x31, 0x48, 0x9F, 0x76, 0xD1, 0x02, 0xB9, 0xB7, 0x25, 0xA0];
+        assert_eq!(guid_hex(&g), "0C943DB546B831489F76D102B9B725A0");
+        assert_eq!(guid_bytes(&guid_hex(&g)), Some(g));
+        assert_eq!(guid_bytes("not a guid"), None);
+        let name: Vec<u8> = "Windows Sonic\u{0}ignored".encode_utf16().flat_map(|c| c.to_le_bytes()).collect();
+        assert_eq!(utf16_name(&name), "Windows Sonic");
+    }
     #[test]
     fn a_tone_lights_up_its_band() {
         for (hz, band) in [(90.0, 0), (250.0, 1), (700.0, 2), (2000.0, 3), (6000.0, 4)] {

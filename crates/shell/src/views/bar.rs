@@ -529,7 +529,13 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     s.alt = Act::TrayMenu(i);
                     s.tip = Some(tip.clone());
                     s.drag = st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned();
-                    ui.picture(&IconRef::File(format!("tray:{i}")), q);
+                    let key = format!("tray:{i}");
+                    s.pic = Some(key.clone());
+                    let draw = match st.icon(&key) {
+                        Some(b) => Drawn::Icon(b, 1.0),
+                        None => Drawn::Letter(String::new()),
+                    };
+                    ui.out.sprites.push(Sprite { key, r: q, draw, magnify: false });
                 });
                 f.gap(2.0);
             }

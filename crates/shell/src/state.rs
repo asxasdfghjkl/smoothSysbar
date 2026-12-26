@@ -169,6 +169,7 @@ pub const DEVICE_ICON: &str = "device:";
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
     Volume,
+    MicVolume,
     Brightness(isize),
     App(String),
     Seek,
@@ -247,6 +248,8 @@ pub enum Act {
     Connect(String, bool),
     Disconnect,
     Output(String),
+    Input(String),
+    Spatial(String),
     Mute,
     MuteApp(String, bool),
     Mode(os::power::Mode),
