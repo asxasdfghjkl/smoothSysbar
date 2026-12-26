@@ -305,6 +305,7 @@ Show chart = Pokazuj wykres
 Show usage chart = Pokazuj wykres użycia
 On the island = Na wyspie
 Show memory = Pokazuj pamięć
+Show percentage = Pokazuj procent
 Show used memory = Pokazuj używaną pamięć
 Show total memory = Pokazuj całkowitą pamięć
 Show top processes = Pokazuj procesy zużywające najwięcej pamięci

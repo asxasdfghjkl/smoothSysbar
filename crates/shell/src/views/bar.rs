@@ -381,8 +381,10 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             let view = &st.cfg.memory.island;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             gauge(f, v, g::MEMORY);
-            f.gap(8.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            if view.percent {
+                f.gap(8.0);
+                f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            }
             if view.chart {
                 f.gap(8.0);
                 f.add(52.0, |ui, r| {

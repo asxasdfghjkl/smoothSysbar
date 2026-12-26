@@ -571,10 +571,12 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("These settings apply to every screen."));
             l.section(tr("On the island"));
             l.toggle(tr("Show usage chart"), "", cfg.memory.island.chart, |c| c.memory.island.chart ^= true);
+            l.toggle(tr("Show percentage"), "", cfg.memory.island.percent, |c| c.memory.island.percent ^= true);
             l.toggle(tr("Show used memory"), "", cfg.memory.island.used, |c| c.memory.island.used ^= true);
             l.toggle(tr("Show total memory"), "", cfg.memory.island.total, |c| c.memory.island.total ^= true);
             l.section(tr("In the panel"));
             l.toggle(tr("Show usage chart"), "", cfg.memory.panel.chart, |c| c.memory.panel.chart ^= true);
+            l.toggle(tr("Show percentage"), "", cfg.memory.panel.percent, |c| c.memory.panel.percent ^= true);
             l.toggle(tr("Show used memory"), "", cfg.memory.panel.used, |c| c.memory.panel.used ^= true);
             l.toggle(tr("Show total memory"), "", cfg.memory.panel.total, |c| c.memory.panel.total ^= true);
             l.toggle(tr("Show top processes"), "", cfg.memory.panel.processes, |c| c.memory.panel.processes ^= true);

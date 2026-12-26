@@ -316,25 +316,27 @@ pub struct GpuCfg {
 #[serde(default)]
 pub struct MemoryIslandView {
     pub chart: bool,
+    pub percent: bool,
     pub used: bool,
     pub total: bool,
 }
 impl Default for MemoryIslandView {
     fn default() -> Self {
-        Self { chart: true, used: true, total: false }
+        Self { chart: true, percent: true, used: true, total: false }
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MemoryPanelView {
     pub chart: bool,
+    pub percent: bool,
     pub used: bool,
     pub total: bool,
     pub processes: bool,
 }
 impl Default for MemoryPanelView {
     fn default() -> Self {
-        Self { chart: true, used: true, total: true, processes: true }
+        Self { chart: true, percent: true, used: true, total: true, processes: true }
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -880,13 +882,15 @@ mod tests {
         c.cpu.panel.temp_chart = false;
         c.gpu.panel.power = false;
         c.memory.island.total = true;
+        c.memory.island.percent = false;
         c.memory.panel.processes = false;
         let text = toml::to_string_pretty(&c).unwrap();
         let back = Config::parse(&text);
         assert_eq!(
-            (back.home.min_height, back.cpu.island.usage_chart, back.cpu.panel.temp_chart, back.gpu.panel.power, back.memory.island.total, back.memory.panel.processes),
-            (240.0, false, false, false, true, false)
+            (back.home.min_height, back.cpu.island.usage_chart, back.cpu.panel.temp_chart, back.gpu.panel.power, back.memory.island.total, back.memory.island.percent, back.memory.panel.processes),
+            (240.0, false, false, false, true, false, false)
         );
+        assert!(back.memory.panel.percent);
         assert_eq!(Config::parse("[home]\nmin_height = 9999\n").home.min_height, 320.0);
         let old = Config::parse("[cpu]\nchart = false\ntemp = false\ntemp_chart = false\npower = false\npower_chart = false\n");
         assert!(!old.cpu.island.usage_chart && !old.cpu.panel.usage_chart && !old.cpu.island.power_chart && !old.cpu.panel.power_chart);

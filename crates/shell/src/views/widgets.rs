@@ -119,7 +119,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 hist.insert(0, 0.0);
             }
             let chart = view.chart.then_some(&hist[hist.len() - 60..]);
-            memory_card(ui, &mut a, v, chart);
+            memory_card(ui, &mut a, v, chart, view.percent);
             if view.processes {
                 top(ui, a, true);
             }
@@ -384,7 +384,7 @@ fn metric_card(ui: &mut Ui, a: &mut Rect, value: &str, label: &str, color: smoot
     }
 }
 
-fn memory_card(ui: &mut Ui, a: &mut Rect, v: f32, chart: Option<&[f32]>) {
+fn memory_card(ui: &mut Ui, a: &mut Rect, v: f32, chart: Option<&[f32]>, show_percent: bool) {
     let c = ui.c;
     let r = a.cut_top(80.0);
     a.cut_top(12.0);
@@ -397,8 +397,12 @@ fn memory_card(ui: &mut Ui, a: &mut Rect, v: f32, chart: Option<&[f32]>) {
         let ch = q.cut_right(112.0);
         ui.p.chart(rect(ch.x, ch.y + 16.0, ch.w, ch.h - 32.0), values, 2.0, load_color(&c, v), true);
     }
-    ui.text(&percent(v), rect(q.x, q.cy() - 25.0, q.w, 32.0), 26.0, 600, c.text);
-    ui.text(tr("in use"), rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);
+    if show_percent {
+        ui.text(&percent(v), rect(q.x, q.cy() - 25.0, q.w, 32.0), 26.0, 600, c.text);
+        ui.text(tr("in use"), rect(q.x, q.cy() + 7.0, q.w, 18.0), 12.5, 400, c.dim);
+    } else {
+        ui.text(tr("in use"), rect(q.x, q.cy() - 9.0, q.w, 18.0), 12.5, 400, c.dim);
+    }
 }
 
 /// Small loads with a digit after the point, or everything would be 0%.
