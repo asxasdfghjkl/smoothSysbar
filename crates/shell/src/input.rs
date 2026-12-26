@@ -1059,6 +1059,17 @@ impl App {
             self.dirty |= topic::VIEW;
         }
     }
+    /// Take a closed window out of the switcher list while it is open.
+    pub fn remove_switch(&mut self, h: isize) {
+        let Some(i) = self.st.switch.iter().position(|x| *x == h) else { return };
+        self.st.switch.remove(i);
+        self.switch_all.retain(|x| *x != h);
+        if i < self.st.selected {
+            self.st.selected -= 1;
+        }
+        self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+        self.dirty |= topic::VIEW;
+    }
     pub fn open_switcher(&mut self) {
         if keys::SWITCHING.load(Relaxed) && !self.switch_all.is_empty() {
             self.open(What::Switcher, Some(self.here()), None);
@@ -1083,10 +1094,7 @@ impl App {
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
                     wins::close(h);
-                    self.st.switch.retain(|x| *x != h);
-                    self.switch_all.retain(|x| *x != h);
-                    self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
-                    self.dirty |= topic::VIEW;
+                    self.remove_switch(h);
                 }
                 return;
             }
