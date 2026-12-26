@@ -116,6 +116,29 @@ fn detail(st: &State, bar: &Bar, i: Island) -> String {
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
         Island::Cpu => percent(s.cpu),
+        Island::Gpu => {
+            if s.gpus.is_empty() {
+                tr("No GPU").into()
+            } else {
+                s.gpus
+                    .iter()
+                    .map(|g| {
+                        let mut text = format!("{} {}", g.name, percent(g.usage));
+                        if let Some(t) = g.temp {
+                            text += &format!(", {t:.0}°C");
+                        }
+                        if g.memory_total > 0 {
+                            text += &format!(", {} / {}", bytes(g.memory_used), bytes(g.memory_total));
+                        }
+                        if let Some(w) = g.power {
+                            text += &format!(", {w:.0} W");
+                        }
+                        text
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            }
+        }
         Island::Disk => s.disks.first().map_or(String::new(), |d| match bar.disk {
             DiskShows::Free => format!("{}: {} {}", d.letter, bytes(d.free), tr("free")),
             DiskShows::Activity => format!("{}: {} {}", d.letter, percent(d.busy), tr("active")),
@@ -174,6 +197,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         }),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
+        Island::Gpu => w("Graphics"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -374,6 +398,24 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                 }
                 ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
             });
+        }
+        Island::Gpu => {
+            f.icon(g::GPU, 15.0, c.dim);
+            f.gap(7.0);
+            let busiest = st.stats.gpus.iter().enumerate().max_by(|a, b| a.1.usage.total_cmp(&b.1.usage).then_with(|| b.0.cmp(&a.0)));
+            if let Some((index, g)) = busiest {
+                f.sized(&percent(g.usage), "88%", 13.0, 600, c.text);
+                f.gap(8.0);
+                f.add(52.0, |ui, r| {
+                    let mut h: Vec<f32> = st.gpu_usage.get(index).map(|q| q.iter().copied().collect()).unwrap_or_default();
+                    while h.len() < 30 {
+                        h.insert(0, 0.0);
+                    }
+                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, g.usage), true);
+                });
+            } else {
+                f.text(tr("No GPU"), 12.5, 400, c.dim);
+            }
         }
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();

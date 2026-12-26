@@ -453,7 +453,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Battery, Island::Disk];
+    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Gpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Battery, Island::Disk];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
@@ -626,12 +626,17 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         mem_used: 27 * GB,
         mem_total: 32 * GB,
         disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)],
+        gpus: vec![
+            os::stats::Gpu { name: "NVIDIA GeForce RTX 5070 Ti".into(), usage: 0.24, temp: Some(58.0), memory_used: 5 * GB, memory_total: 16 * GB, power: Some(112.0) },
+            os::stats::Gpu { name: "NVIDIA GeForce RTX 3060".into(), usage: 0.06, temp: Some(41.0), memory_used: 6 * GB, memory_total: 12 * GB, power: Some(24.0) },
+        ],
         down: 1.4e6,
         up: 9.2e4,
     };
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.cpu_temp = (0..60).map(|i| 50.0 + 8.0 * (i as f32 * 0.22).sin().abs()).collect();
     st.cpu_power = (0..60).map(|i| 35.0 + 14.0 * (i as f32 * 0.3).sin().abs()).collect();
+    st.gpu_usage = vec![(0..60).map(|i| 0.18 + 0.12 * (i as f32 * 0.3).sin().abs()).collect(), (0..60).map(|i| 0.04 + 0.05 * (i as f32 * 0.4).sin().abs()).collect()];
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]
         .iter()

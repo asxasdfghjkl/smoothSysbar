@@ -460,7 +460,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network);
         let stats =
             widget.is_some_and(|i| measured(&i)) || bar && (self.st.cfg.bar.order.iter().any(&measured) || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).order.iter().any(&measured)));
         if stats && !self.waiting(Tick::Stats) {
@@ -924,6 +924,13 @@ impl App {
                     st.cpu_power.push_back(p);
                     while st.cpu_power.len() > 60 {
                         st.cpu_power.pop_front();
+                    }
+                }
+                st.gpu_usage.resize_with(s.gpus.len(), Default::default);
+                for (history, gpu) in st.gpu_usage.iter_mut().zip(&s.gpus) {
+                    history.push_back(gpu.usage);
+                    while history.len() > 60 {
+                        history.pop_front();
                     }
                 }
                 st.traffic.push_back((s.down as f32, s.up as f32));
@@ -1675,7 +1682,7 @@ impl App {
                 self.st.screen_day = 0;
                 self.screen_time();
             }
-            What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network) => {
+            What::Widget(Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network) => {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }

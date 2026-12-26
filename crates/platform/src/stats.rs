@@ -6,6 +6,7 @@ use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Ioctl::*;
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Performance::*;
 use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::SystemInformation::*;
@@ -32,9 +33,22 @@ pub struct Stats {
     pub mem_used: u64,
     pub mem_total: u64,
     pub disks: Vec<Disk>,
+    /// NVIDIA GPUs, when NVML is available.
+    pub gpus: Vec<Gpu>,
     /// Bytes per second.
     pub down: f64,
     pub up: f64,
+}
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Gpu {
+    pub name: String,
+    /// 0–1.
+    pub usage: f32,
+    pub temp: Option<f32>,
+    pub memory_used: u64,
+    pub memory_total: u64,
+    /// Watts.
+    pub power: Option<f32>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Process {
@@ -53,6 +67,127 @@ pub struct Sampler {
     process_total: u64,
     pdh: Option<Pdh>,
     pdh_started: bool,
+    nvml: Option<Nvml>,
+    nvml_started: bool,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct NvmlUtilization {
+    gpu: u32,
+    memory: u32,
+}
+#[repr(C)]
+#[derive(Default)]
+struct NvmlMemory {
+    total: u64,
+    free: u64,
+    used: u64,
+}
+
+type NvmlSimple = unsafe extern "system" fn() -> i32;
+type NvmlCount = unsafe extern "system" fn(*mut u32) -> i32;
+type NvmlHandle = unsafe extern "system" fn(u32, *mut *mut std::ffi::c_void) -> i32;
+type NvmlName = unsafe extern "system" fn(*mut std::ffi::c_void, *mut std::ffi::c_char, u32) -> i32;
+type NvmlUtil = unsafe extern "system" fn(*mut std::ffi::c_void, *mut NvmlUtilization) -> i32;
+type NvmlMem = unsafe extern "system" fn(*mut std::ffi::c_void, *mut NvmlMemory) -> i32;
+type NvmlTemp = unsafe extern "system" fn(*mut std::ffi::c_void, u32, *mut u32) -> i32;
+type NvmlPower = unsafe extern "system" fn(*mut std::ffi::c_void, *mut u32) -> i32;
+
+/// Dynamically loaded NVML, so a machine without an NVIDIA driver simply has no GPU readings.
+struct Nvml {
+    lib: HMODULE,
+    init: NvmlSimple,
+    shutdown: NvmlSimple,
+    count: NvmlCount,
+    handle: NvmlHandle,
+    name: NvmlName,
+    util: NvmlUtil,
+    mem: NvmlMem,
+    temp: NvmlTemp,
+    power: NvmlPower,
+}
+impl Drop for Nvml {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = (self.shutdown)();
+            let _ = FreeLibrary(self.lib);
+        }
+    }
+}
+unsafe fn nvml_sym<T: Copy>(lib: HMODULE, name: &[u8]) -> Option<T> {
+    let p = unsafe { GetProcAddress(lib, PCSTR(name.as_ptr())) }?;
+    Some(unsafe { std::mem::transmute_copy::<_, T>(&p) })
+}
+impl Nvml {
+    fn open() -> Option<Nvml> {
+        let name = HSTRING::from("nvml.dll");
+        let lib = unsafe { LoadLibraryW(PCWSTR(name.as_ptr())) }.ok()?;
+        macro_rules! sym {
+            ($name:literal, $ty:ty) => {
+                match unsafe { nvml_sym::<$ty>(lib, concat!($name, "\0").as_bytes()) } {
+                    Some(f) => f,
+                    None => {
+                        unsafe {
+                            let _ = FreeLibrary(lib);
+                        }
+                        return None;
+                    }
+                }
+            };
+        }
+        let init = sym!("nvmlInit_v2", NvmlSimple);
+        let nvml = Nvml {
+            lib,
+            init,
+            shutdown: sym!("nvmlShutdown", NvmlSimple),
+            count: sym!("nvmlDeviceGetCount_v2", NvmlCount),
+            handle: sym!("nvmlDeviceGetHandleByIndex_v2", NvmlHandle),
+            name: sym!("nvmlDeviceGetName", NvmlName),
+            util: sym!("nvmlDeviceGetUtilizationRates", NvmlUtil),
+            mem: sym!("nvmlDeviceGetMemoryInfo", NvmlMem),
+            temp: sym!("nvmlDeviceGetTemperature", NvmlTemp),
+            power: sym!("nvmlDeviceGetPowerUsage", NvmlPower),
+        };
+        if unsafe { (nvml.init)() } != 0 {
+            unsafe {
+                let _ = FreeLibrary(nvml.lib);
+            }
+            std::mem::forget(nvml);
+            return None;
+        }
+        Some(nvml)
+    }
+    fn read(&self) -> Vec<Gpu> {
+        let mut count = 0u32;
+        if unsafe { (self.count)(&mut count) } != 0 {
+            return vec![];
+        }
+        let mut out = Vec::new();
+        for i in 0..count {
+            let mut handle = std::ptr::null_mut();
+            if unsafe { (self.handle)(i, &mut handle) } != 0 || handle.is_null() {
+                continue;
+            }
+            let mut buf = [0 as std::ffi::c_char; 96];
+            let name = if unsafe { (self.name)(handle, buf.as_mut_ptr(), buf.len() as u32) } == 0 {
+                let bytes: Vec<u8> = buf.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+                String::from_utf8_lossy(&bytes).trim().to_string()
+            } else {
+                String::from("NVIDIA GPU")
+            };
+            let mut util = NvmlUtilization::default();
+            let usage = if unsafe { (self.util)(handle, &mut util) } == 0 { (util.gpu as f32 / 100.0).clamp(0.0, 1.0) } else { 0.0 };
+            let mut mem = NvmlMemory::default();
+            let (memory_used, memory_total) = if unsafe { (self.mem)(handle, &mut mem) } == 0 { (mem.used, mem.total) } else { (0, 0) };
+            let mut temp = 0u32;
+            let temp = (unsafe { (self.temp)(handle, 0, &mut temp) } == 0).then_some(temp as f32);
+            let mut power = 0u32;
+            let power = (unsafe { (self.power)(handle, &mut power) } == 0).then_some(power as f32 / 1000.0);
+            out.push(Gpu { name, usage, temp, memory_used, memory_total, power });
+        }
+        out
+    }
 }
 
 struct Pdh {
@@ -190,7 +325,12 @@ impl Sampler {
             self.pdh = Pdh::open();
         }
         let (temp, power) = self.pdh.as_ref().map_or((None, None), Pdh::read);
-        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, temp, power, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks, down, up }
+        if !self.nvml_started {
+            self.nvml_started = true;
+            self.nvml = Nvml::open();
+        }
+        let gpus = self.nvml.as_ref().map_or_else(Vec::new, Nvml::read);
+        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, temp, power, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks, gpus, down, up }
     }
 
     /// Partitions of one drive share its activity, as in Task Manager.

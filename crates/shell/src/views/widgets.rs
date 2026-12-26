@@ -17,6 +17,7 @@ const TOP: usize = 6;
 /// The quick choices of limits at the top of the AI panel.
 const CHECKS: f32 = 38.0;
 const TRANSPORT: f32 = 44.0;
+const GPU_CARD_H: f32 = 122.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -33,6 +34,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(i) => match i {
             Island::Memory => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Cpu => (340.0, cpu_height(st).min(max)),
+            Island::Gpu => (360.0, gpu_height(st).min(max)),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { CHECKS + plans_height(st) - 10.0 }).min(max).min(620.0)),
@@ -136,6 +138,20 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             top(ui, a, false);
         }
+        Island::Gpu => {
+            title(ui, &mut a, tr("Graphics"), "");
+            if st.stats.gpus.is_empty() {
+                ui.empty(a, g::GPU, tr("No GPU found"), tr("An NVIDIA GPU with NVML is needed"));
+            } else {
+                for (i, gpu) in st.stats.gpus.iter().enumerate() {
+                    if i > 0 {
+                        a.cut_top(10.0);
+                    }
+                    let r = a.cut_top(GPU_CARD_H);
+                    gpu_card(ui, r, gpu, st.gpu_usage.get(i));
+                }
+            }
+        }
         Island::Network => {
             title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
             let r = a.cut_top(138.0);
@@ -228,6 +244,56 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         _ => {}
     }
+}
+
+fn gpu_height(st: &State) -> f32 {
+    let n = st.stats.gpus.len();
+    if n == 0 {
+        PAD * 2.0 + 30.0 + 80.0
+    } else {
+        PAD * 2.0 + 30.0 + n as f32 * GPU_CARD_H + (n - 1) as f32 * 10.0
+    }
+}
+
+fn gpu_card(ui: &mut Ui, r: Rect, gpu: &smooth_platform::stats::Gpu, history: Option<&std::collections::VecDeque<f32>>) {
+    let c = ui.c;
+    ui.card(r);
+    let mut q = r.inset(14.0, 11.0);
+    let mut top = q.cut_top(22.0);
+    let usage = percent(gpu.usage);
+    let uw = ui.p.measure(&usage, 16.0, 600) + 4.0;
+    ui.right(&usage, top.cut_right(uw), 16.0, 600, load_color(&c, gpu.usage));
+    let max_w = (top.w - 8.0).max(0.0);
+    let mut name = if gpu.name.is_empty() { "NVIDIA GPU".to_string() } else { gpu.name.clone() };
+    if ui.p.measure(&name, 13.5, 600) > max_w {
+        let mut out = String::new();
+        for ch in name.chars() {
+            let mut next = out.clone();
+            next.push(ch);
+            next.push('…');
+            if ui.p.measure(&next, 13.5, 600) > max_w {
+                break;
+            }
+            out.push(ch);
+        }
+        name = if out.is_empty() { "…".into() } else { out + "…" };
+    }
+    ui.text(&name, top, 13.5, 600, c.text);
+    q.cut_top(4.0);
+    let metrics = q.cut_top(30.0).columns(3, 8.0);
+    let memory = if gpu.memory_total > 0 { format!("{} / {}", bytes(gpu.memory_used), bytes(gpu.memory_total)) } else { "—".into() };
+    let temp = gpu.temp.map_or("—".into(), |t| format!("{t:.0}°C"));
+    let power = gpu.power.map_or("—".into(), |w| format!("{w:.0} W"));
+    for (r, (label, value)) in metrics.into_iter().zip([(tr("Memory"), memory), (tr("Temperature"), temp), (tr("Power draw"), power)]) {
+        ui.text(label, rect(r.x, r.y, r.w, 12.0), 10.5, 400, c.faint);
+        ui.text(&value, rect(r.x, r.y + 13.0, r.w, 18.0), 12.0, 600, c.text);
+    }
+    q.cut_top(4.0);
+    let mut h: Vec<f32> = history.map(|q| q.iter().copied().collect()).unwrap_or_default();
+    while h.len() < 60 {
+        h.insert(0, 0.0);
+    }
+    ui.p.chart(q, &h[h.len() - 60..], 1.8, load_color(&c, gpu.usage), true);
 }
 
 fn cpu_height(st: &State) -> f32 {

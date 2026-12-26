@@ -455,6 +455,8 @@ pub struct State {
     pub cpu: VecDeque<f32>,
     pub cpu_temp: VecDeque<f32>,
     pub cpu_power: VecDeque<f32>,
+    /// Usage history of each GPU, in the order NVML reports them.
+    pub gpu_usage: Vec<VecDeque<f32>>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
 
@@ -560,6 +562,7 @@ impl State {
             cpu: Default::default(),
             cpu_temp: Default::default(),
             cpu_power: Default::default(),
+            gpu_usage: Default::default(),
             traffic: Default::default(),
             top: vec![],
             notes: vec![],
