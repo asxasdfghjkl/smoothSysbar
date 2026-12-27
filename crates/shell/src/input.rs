@@ -423,6 +423,21 @@ impl App {
             return;
         };
         let place = place.unwrap();
+        // Holding the right button on an app icon and clicking the left one closes the app.
+        let chord = button == Button::Left
+            && slot == Slot::Bar(Island::Apps)
+            && matches!(&self.grab, Grab::Press { win, slot: held, place: pressed, button: Button::Right, .. }
+                if *win == h && *held == slot && *pressed == place);
+        if chord {
+            if let Act::App(id) = &spot.act {
+                let id = id.clone();
+                self.feel(n, slot, place, None);
+                self.grab = Grab::None;
+                win::capture(None);
+                self.act(Act::CloseApp(id), At { monitor: self.screens[n].m.id, slot, from: r, x, y });
+                return;
+            }
+        }
         // A tray right-click hands focus over on release, after the click is confirmed.
         if button != Button::Right || !matches!(spot.alt, Act::TrayMenu(_)) {
             self.resume_tray_input(h);
