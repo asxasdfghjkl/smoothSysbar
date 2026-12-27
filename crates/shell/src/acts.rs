@@ -314,6 +314,7 @@ impl App {
             Act::NotesClear => {
                 let _ = self.to.notes.send(notify::Cmd::Clear);
                 self.st.notes.clear();
+                self.notes_all.clear();
                 self.st.toast = None;
                 self.dirty |= topic::NOTES;
             }
@@ -342,6 +343,7 @@ impl App {
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
+            Act::AddNotifyFilter => self.add_notify_filter(),
             Act::Result(i) => {
                 if let Some(h) = self.st.results.get(i).cloned() {
                     self.act(h.act, at);
@@ -656,6 +658,7 @@ impl App {
         if id != 0 {
             let _ = self.to.notes.send(notify::Cmd::Remove(id));
             self.st.notes.retain(|n| n.id != id);
+            self.notes_all.retain(|n| n.id != id);
         }
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
             self.st.toast = None;
@@ -808,12 +811,40 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
+            Field::NotifyFilterApp | Field::NotifyFilterTitle | Field::NotifyFilterBody => self.add_notify_filter(),
             Field::Name | Field::Font | Field::Github | Field::BatteryExe | Field::HomeMinHeight | Field::DeviceName(_) => self.set_field(None),
             Field::StartGroup(_) => {
                 self.set_field(None);
                 self.st.drafts.remove(&f);
             }
         }
+    }
+    /// Add a notification filter from the three fields under Settings → Home → Notifications.
+    fn add_notify_filter(&mut self) {
+        let text = |f: Field| self.st.draft(f).trim().to_string();
+        let rule = smooth_core::config::NotifyFilter { app: text(Field::NotifyFilterApp), title: text(Field::NotifyFilterTitle), body: text(Field::NotifyFilterBody) };
+        if rule.app.is_empty() && rule.title.is_empty() && rule.body.is_empty() {
+            return;
+        }
+        if let Err(e) = smooth_core::notify_filter::check(&rule) {
+            self.say(tr("Invalid regular expression"), &e);
+            return;
+        }
+        let screen = self.screen_key(self.panel_monitor());
+        self.set(move |c| {
+            let alerts = match &screen {
+                Some(k) => c.alerts_for_mut(k),
+                None => &mut c.alerts,
+            };
+            if !alerts.filters.contains(&rule) {
+                alerts.filters.push(rule);
+            }
+        });
+        for f in [Field::NotifyFilterApp, Field::NotifyFilterTitle, Field::NotifyFilterBody] {
+            self.st.drafts.insert(f, TextBox::default());
+        }
+        self.set_field(None);
+        self.dirty |= topic::EDIT;
     }
     /// Rebuild the screens after a profile or screen assignment changed.
     fn profiles_changed(&mut self) {

@@ -558,6 +558,36 @@ fn rows(l: &mut List, p: Page) {
                     let sk = screen.clone();
                     l.button(&st.app_name(id), tr("Muted"), tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts_for_mut(&sk).muted.retain(|x| *x != k))));
                 }
+                l.section(tr("Filter out notifications"));
+                l.note(tr("A notification is hidden when it matches every filled field; expressions ignore case."));
+                for (i, f) in alerts.filters.iter().enumerate() {
+                    let mut parts = vec![];
+                    if !f.app.is_empty() {
+                        parts.push(format!("{}: {}", tr("App"), f.app));
+                    }
+                    if !f.title.is_empty() {
+                        parts.push(format!("{}: {}", tr("Title"), f.title));
+                    }
+                    if !f.body.is_empty() {
+                        parts.push(format!("{}: {}", tr("Text"), f.body));
+                    }
+                    let sk = screen.clone();
+                    l.button(
+                        &parts.join(" · "),
+                        tr("Filter rule"),
+                        tr("Remove"),
+                        Act::Set(Rc::new(move |c| {
+                            let list = &mut c.alerts_for_mut(&sk).filters;
+                            if i < list.len() {
+                                list.remove(i);
+                            }
+                        })),
+                    );
+                }
+                l.field(tr("App"), tr("Name or id; empty matches all"), Field::NotifyFilterApp, "Discord");
+                l.field(tr("Title"), tr("Empty matches all"), Field::NotifyFilterTitle, "Weekly.*");
+                l.field(tr("Text"), tr("Empty matches all"), Field::NotifyFilterBody, "sale|promo");
+                l.button(tr("Add filter"), tr("Hides matching notifications"), tr("Add"), Act::AddNotifyFilter);
                 if st.notes_denied {
                     l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
                 }

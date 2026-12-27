@@ -196,6 +196,8 @@ pub struct App {
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
+    /// Everything Windows shared, before the filters of the main screen.
+    pub notes_all: Vec<notify::Note>,
     /// How many times in a row the screens could not be set up.
     failed: u32,
     pub tray_click: Option<(usize, Instant)>,
@@ -312,6 +314,7 @@ impl App {
             listening: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
+            notes_all: vec![],
             failed: 0,
             tray_click: None,
             starting: vec![],
@@ -1864,10 +1867,10 @@ impl App {
             notify::Event::Denied => self.st.notes_denied = true,
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
-                self.st.notes = v;
-                // Pictures of people go when their messages do.
-                let notes = &self.st.notes;
-                self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
+                self.notes_all = v;
+                let filters = smooth_core::notify_filter::Filters::new(&self.st.alerts_at(self.st.main).filters);
+                self.st.notes = self.notes_all.iter().filter(|n| !filters.hits(&n.app, &n.aumid, &n.title, &n.body)).cloned().collect();
+                self.prune_faces();
                 let muted = self.st.alerts_at(self.st.main).muted.clone();
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !muted.contains(&n.aumid)).cloned().collect();
                 for n in fresh.into_iter().rev() {
@@ -1877,11 +1880,30 @@ impl App {
         }
         self.dirty |= topic::NOTES;
     }
+    /// Forget pictures of notifications that are no longer listed.
+    fn prune_faces(&mut self) {
+        let notes = &self.st.notes;
+        self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
+    }
+    /// Apply the notification filters after they changed: hidden ones come back or go at once, without a toast.
+    pub fn refilter_notes(&mut self) {
+        let filters = smooth_core::notify_filter::Filters::new(&self.st.alerts_at(self.st.main).filters);
+        self.st.notes = self.notes_all.iter().filter(|n| !filters.hits(&n.app, &n.aumid, &n.title, &n.body)).cloned().collect();
+        if self.st.toast.as_ref().is_some_and(|t| t.note.id != 0 && filters.hits(&t.note.app, &t.note.aumid, &t.note.title, &t.note.body)) {
+            self.st.toast = None;
+        }
+        self.prune_faces();
+        self.dirty |= topic::NOTES;
+    }
     pub fn quiet(&self) -> bool {
         self.st.alerts_at(self.st.main).do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
+        let filters = smooth_core::notify_filter::Filters::new(&self.st.alerts_at(self.st.main).filters);
+        if filters.hits(&n.app, &n.aumid, &n.title, &n.body) {
+            return;
+        }
         // The same thing said twice: by a program and by the phone, or as a balloon that Windows
         // turns into a notification.
         let text = format!("{}\n{}", n.title, n.body);
@@ -2178,6 +2200,9 @@ impl App {
             }
         }
         let main_key = self.st.displays.iter().find(|d| d.id == self.st.main).map(|d| d.key.clone()).unwrap_or_default();
+        if was.alerts_for(&main_key).filters != now.alerts_for(&main_key).filters {
+            self.refilter_notes();
+        }
         let g = |c: &Config| {
             let g = &c.general;
             let screens: Vec<(bool, Hide)> = keys

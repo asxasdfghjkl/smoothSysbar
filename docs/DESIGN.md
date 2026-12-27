@@ -220,6 +220,8 @@ Windows gives other programs the words of a notification but not its picture. Th
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. If that ever stops working, the icon of the app
 is shown instead.
 
+Notifications can be hidden by regular expressions under `[alerts]` `filters` (`app`, `title`, `body`, in each screen's alerts). A rule hides a notification when every filled field matches, ignoring case; the app field checks both the name and the app id. Hidden ones are left out of the home list, the pill and the bell count, and changing a rule updates the list at once without replaying old toasts. New rules are checked before they are kept, and an invalid expression matches nothing.
+
 ## Device battery (Battery Hub)
 
 The battery levels of wireless mice, keyboards, headsets and controllers come from Battery Hub, which reads them from their receivers, cables and Bluetooth. Smooth does not open those devices itself.

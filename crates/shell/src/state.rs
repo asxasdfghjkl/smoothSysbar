@@ -181,6 +181,10 @@ pub enum Field {
     BatteryExe,
     /// Smallest height of the home panel's lists, in interface units.
     HomeMinHeight,
+    /// Fields of a new notification filter.
+    NotifyFilterApp,
+    NotifyFilterTitle,
+    NotifyFilterBody,
     /// Custom display name of one Battery Hub device.
     DeviceName(String),
     /// Name of a named group in Start's pinned items.
@@ -260,6 +264,8 @@ pub enum Act {
     StartGroupNew,
     StartGroupEdit(usize),
     StartGroupDelete(usize),
+    /// Add a notification filter from the three fields.
+    AddNotifyFilter,
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),

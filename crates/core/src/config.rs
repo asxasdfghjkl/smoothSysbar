@@ -387,6 +387,17 @@ pub struct Alerts {
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub muted: Vec<String>,
+    /// Regular expressions that hide notifications; see `notify_filter`.
+    pub filters: Vec<NotifyFilter>,
+}
+
+/// A notification hidden when every filled field matches. Empty fields match anything.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotifyFilter {
+    pub app: String,
+    pub title: String,
+    pub body: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -593,7 +604,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![], filters: vec![] }
     }
 }
 impl Default for Games {
@@ -811,7 +822,7 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
-        self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
+        repair_alerts(&mut self.alerts);
         let Profiles { items, screens } = &mut self.profiles;
         items.retain(|name, _| !name.trim().is_empty());
         screens.retain(|_, name| items.contains_key(name));
@@ -819,7 +830,7 @@ impl Config {
             repair_bar(&mut p.bar);
             repair_home(&mut p.home);
             p.ai.clean();
-            p.alerts.seconds = p.alerts.seconds.clamp(2, 60);
+            repair_alerts(&mut p.alerts);
         }
     }
     pub fn load(path: &Path) -> Config {
@@ -951,6 +962,15 @@ fn repair_bar(bar: &mut Bar) {
 fn repair_home(home: &mut Home) {
     home.focus_minutes = home.focus_minutes.clamp(1, 240);
     home.min_height = if home.min_height.is_finite() { home.min_height.max(80.0) } else { 160.0 };
+}
+fn repair_alerts(alerts: &mut Alerts) {
+    alerts.seconds = alerts.seconds.clamp(2, 60);
+    alerts.filters.retain_mut(|f| {
+        f.app = f.app.trim().to_string();
+        f.title = f.title.trim().to_string();
+        f.body = f.body.trim().to_string();
+        !f.app.is_empty() || !f.title.is_empty() || !f.body.is_empty()
+    });
 }
 
 #[cfg(test)]
@@ -1242,5 +1262,15 @@ edge = "bottom"
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn notification_filters_round_trip_and_drop_empty_rules() {
+        let mut c = Config::default();
+        assert!(c.alerts.filters.is_empty());
+        c.alerts.filters.push(NotifyFilter { app: " Discord ".into(), title: String::new(), body: "sale|promo".into() });
+        let back = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(back.alerts.filters, [NotifyFilter { app: "Discord".into(), title: String::new(), body: "sale|promo".into() }]);
+        let c = Config::parse("[alerts]\nfilters = [{ app = \" \", title = \"\", body = \"\" }, { title = \" weekly \" }]\n");
+        assert_eq!(c.alerts.filters, [NotifyFilter { app: String::new(), title: "weekly".into(), body: String::new() }]);
     }
 }
