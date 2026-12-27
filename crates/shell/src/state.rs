@@ -150,6 +150,14 @@ pub enum Tab {
     Stash,
 }
 
+/// Which half of an island's settings page is showing: the island or its panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsTab {
+    #[default]
+    Island,
+    Panel,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
@@ -235,6 +243,8 @@ pub enum Act {
     TimerPause,
     TimerStop,
     Tab(Tab),
+    /// Switch an island's settings page between the island and its panel.
+    SettingsTab(SettingsTab),
     /// Copy it and put it where the user was writing.
     Paste(u64),
     StashCopy(u64),
@@ -505,6 +515,8 @@ pub struct State {
 
     // The interface itself.
     pub tab: Tab,
+    /// The tab chosen on the settings pages that have an island and a panel side.
+    pub settings_tab: SettingsTab,
     pub day: Date,
     pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
@@ -605,6 +617,7 @@ impl State {
             recent: vec![],
             timer: None,
             tab: Tab::Overview,
+            settings_tab: SettingsTab::Island,
             day: Date::of(now),
             month: true,
             drafts: Default::default(),

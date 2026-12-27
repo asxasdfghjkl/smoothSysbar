@@ -257,6 +257,11 @@ impl App {
                 self.st.tab = t;
                 self.dirty |= topic::VIEW;
             }
+            Act::SettingsTab(t) => {
+                self.set_field(None);
+                self.st.settings_tab = t;
+                self.dirty |= topic::VIEW;
+            }
             Act::Paste(id) => self.paste(id),
             Act::StashCopy(id) => self.copy_item(id),
             Act::Sort(s) => self.sort_clips(s),

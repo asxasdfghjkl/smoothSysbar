@@ -1771,6 +1771,7 @@ impl App {
                 self.later(Tick::Stats, 0);
             }
             What::Settings(_) => {
+                self.st.settings_tab = SettingsTab::Island;
                 let monitor = self.shown.panel.as_ref().map_or(self.st.monitor, |p| p.monitor);
                 let key = self.st.display_key(monitor).to_string();
                 let c = &self.st.cfg;

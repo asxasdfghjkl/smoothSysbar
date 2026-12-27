@@ -43,6 +43,11 @@ fn page(p: Page) -> (char, &'static str) {
     }
 }
 
+/// Settings pages whose rows are split between the island and its panel.
+pub fn has_tabs(p: Page) -> bool {
+    matches!(p, Page::Home | Page::Cpu | Page::Gpu | Page::Memory | Page::Ai | Page::Battery | Page::Tray | Page::Apps)
+}
+
 pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
     let monitor = ui.ctx.monitor;
@@ -97,6 +102,16 @@ pub fn draw(ui: &mut Ui, p: Page) {
     }
     ui.text(page(p).1, head, 20.0, 600, c.text);
     a.cut_top(8.0);
+    if has_tabs(p) {
+        let tab = ui.st.settings_tab;
+        let items = [
+            (tr("On the island").to_string(), tab == SettingsTab::Island, Act::SettingsTab(SettingsTab::Island)),
+            (tr("In the panel").to_string(), tab == SettingsTab::Panel, Act::SettingsTab(SettingsTab::Panel)),
+        ];
+        let r = a.cut_top(34.0);
+        ui.segments(r, &items);
+        a.cut_top(12.0);
+    }
     // Measure the page by laying it out without painting.
     let h = {
         let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
@@ -364,6 +379,8 @@ fn rows(l: &mut List, p: Page) {
     let monitor = l.ui.ctx.monitor;
     let display = st.displays.iter().find(|d| d.id == monitor);
     let screen = display.map(|d| d.key.clone()).unwrap_or_default();
+    let island = !has_tabs(p) || st.settings_tab == SettingsTab::Island;
+    let panel = !has_tabs(p) || st.settings_tab == SettingsTab::Panel;
     match p {
         Page::General => {
             l.section(tr("Basics"));
@@ -464,81 +481,88 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Apps => {
             let bar = display.map_or(&cfg.bar, |d| cfg.bar_for(&d.key));
-            l.section(tr("Apps"));
-            l.pick(
-                tr("Open apps"),
-                tr("On the bar of each screen"),
-                picks_bar!(screen, bar.apps_on, apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
-            );
-            l.switch(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), bar.middle_click_closes, bar_act(&screen, |b| b.middle_click_closes ^= true));
-            if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
-                let size = bar.icon_size;
-                let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
-                let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
-                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
-                let color = l.ui.c.text;
-                l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, 40.0), 12.5, 400, color);
+            if island {
+                l.section(tr("Apps"));
+                l.pick(
+                    tr("Open apps"),
+                    tr("On the bar of each screen"),
+                    picks_bar!(screen, bar.apps_on, apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
+                );
+                l.switch(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), bar.middle_click_closes, bar_act(&screen, |b| b.middle_click_closes ^= true));
+                if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
+                    let size = bar.icon_size;
+                    let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+                    let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
+                    l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
+                    let color = l.ui.c.text;
+                    l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, 40.0), 12.5, 400, color);
+                }
+                l.switch(tr("Magnify icons"), "", bar.magnify, bar_act(&screen, |b| b.magnify ^= true));
+                l.switch(tr("Show names while pointing"), "", bar.labels, bar_act(&screen, |b| b.labels ^= true));
+                for id in &bar.hidden_apps {
+                    let k = id.clone();
+                    let s = screen.clone();
+                    l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar_for_mut(&s).hidden_apps.retain(|x| *x != k))));
+                }
             }
-            l.switch(tr("Magnify icons"), "", bar.magnify, bar_act(&screen, |b| b.magnify ^= true));
-            l.switch(tr("Show names while pointing"), "", bar.labels, bar_act(&screen, |b| b.labels ^= true));
-            for id in &bar.hidden_apps {
-                let k = id.clone();
-                let s = screen.clone();
-                l.button(&st.app_name(id), tr("Hidden from the bar"), tr("Show again"), Act::Set(Rc::new(move |c| c.bar_for_mut(&s).hidden_apps.retain(|x| *x != k))));
+            if panel {
+                l.section(tr("Start"));
+                l.pick(
+                    tr("Alignment"),
+                    tr("Saved with this screen's profile"),
+                    picks_bar!(screen, bar.start_align, start_align; tr("Centered") => StartAlign::Center, tr("Left aligned to Start") => StartAlign::Left),
+                );
+                l.note(tr("Start settings are saved with this screen's profile; pinned items and groups are shared by every screen."));
+                let search = cfg.search_for(&screen);
+                l.switch(tr("Show recent files"), "", search.recent, search_act(&screen, |s| s.recent ^= true));
+                l.switch(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), search.all_apps, search_act(&screen, |s| s.all_apps ^= true));
+                l.section(tr("Search"));
+                l.pick(
+                    tr("Search the web with"),
+                    "",
+                    picks_sec!(&screen, search.engine, search_for_mut, engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
+                );
+                l.switch(tr("Find files"), tr("Uses the index Windows already keeps"), search.files, search_act(&screen, |s| s.files ^= true));
+                l.section(tr("Good to know"));
+                l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
             }
-            l.section(tr("Start"));
-            l.pick(
-                tr("Alignment"),
-                tr("Saved with this screen's profile"),
-                picks_bar!(screen, bar.start_align, start_align; tr("Centered") => StartAlign::Center, tr("Left aligned to Start") => StartAlign::Left),
-            );
-            l.note(tr("Start settings are saved with this screen's profile; pinned items and groups are shared by every screen."));
-            let search = cfg.search_for(&screen);
-            l.switch(tr("Show recent files"), "", search.recent, search_act(&screen, |s| s.recent ^= true));
-            l.switch(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), search.all_apps, search_act(&screen, |s| s.all_apps ^= true));
-            l.section(tr("Search"));
-            l.pick(
-                tr("Search the web with"),
-                "",
-                picks_sec!(&screen, search.engine, search_for_mut, engine; "Google" => Engine::Google, "DuckDuckGo" => Engine::DuckDuckGo, "Bing" => Engine::Bing, "Brave" => Engine::Brave),
-            );
-            l.switch(tr("Find files"), tr("Uses the index Windows already keeps"), search.files, search_act(&screen, |s| s.files ^= true));
-            l.section(tr("Good to know"));
-            l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
         }
         Page::Home => {
             let home = display.map_or(&cfg.home, |d| cfg.home_for(&d.key));
-            l.section(tr("On the island"));
-            l.switch(tr("Show playing media"), "", home.island_media, home_act(&screen, |h| h.island_media ^= true));
-            l.section(tr("Home panel"));
-            l.switch(tr("Music"), "", home.media, home_act(&screen, |h| h.media ^= true));
-            l.switch(tr("Stash"), tr("Remembers what you copied"), home.stash, home_act(&screen, |h| h.stash ^= true));
-            l.switch(tr("To do"), "", home.todo, home_act(&screen, |h| h.todo ^= true));
-            l.switch(tr("Notifications"), "", home.notifications, home_act(&screen, |h| h.notifications ^= true));
-            l.field(tr("Minimum height"), tr("Keeps the list tall enough when it is empty"), Field::HomeMinHeight, "160 px");
-            l.section(tr("Notifications"));
-            let alerts = cfg.alerts_for(&screen);
-            l.switch(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), alerts.do_not_disturb, alerts_act(&screen, |a| a.do_not_disturb ^= true));
-            l.switch(tr("Show in the pill"), "", alerts.in_pill, alerts_act(&screen, |a| a.in_pill ^= true));
-            l.pick(tr("For how long"), "", picks_sec!(&screen, alerts.seconds, alerts_for_mut, seconds; "4 s" => 4, "6 s" => 6, "10 s" => 10, "20 s" => 20));
-            l.switch(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), alerts.codes, alerts_act(&screen, |a| a.codes ^= true));
-            l.switch(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), alerts.shots, alerts_act(&screen, |a| a.shots ^= true));
-            l.section("T3 Code");
-            l.pick(
-                tr("Agents"),
-                if st.found.t3.is_some() { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
-                picks_sec!(&screen, alerts.agents, alerts_for_mut, agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
-            );
-            l.section(tr("From other programs"));
-            for id in &alerts.muted {
-                let k = id.clone();
-                let sk = screen.clone();
-                l.button(&st.app_name(id), tr("Muted"), tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts_for_mut(&sk).muted.retain(|x| *x != k))));
+            if island {
+                l.switch(tr("Show playing media"), "", home.island_media, home_act(&screen, |h| h.island_media ^= true));
             }
-            if st.notes_denied {
-                l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
+            if panel {
+                l.section(tr("Home panel"));
+                l.switch(tr("Music"), "", home.media, home_act(&screen, |h| h.media ^= true));
+                l.switch(tr("Stash"), tr("Remembers what you copied"), home.stash, home_act(&screen, |h| h.stash ^= true));
+                l.switch(tr("To do"), "", home.todo, home_act(&screen, |h| h.todo ^= true));
+                l.switch(tr("Notifications"), "", home.notifications, home_act(&screen, |h| h.notifications ^= true));
+                l.field(tr("Minimum height"), tr("Keeps the list tall enough when it is empty"), Field::HomeMinHeight, "160 px");
+                l.section(tr("Notifications"));
+                let alerts = cfg.alerts_for(&screen);
+                l.switch(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), alerts.do_not_disturb, alerts_act(&screen, |a| a.do_not_disturb ^= true));
+                l.switch(tr("Show in the pill"), "", alerts.in_pill, alerts_act(&screen, |a| a.in_pill ^= true));
+                l.pick(tr("For how long"), "", picks_sec!(&screen, alerts.seconds, alerts_for_mut, seconds; "4 s" => 4, "6 s" => 6, "10 s" => 10, "20 s" => 20));
+                l.switch(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), alerts.codes, alerts_act(&screen, |a| a.codes ^= true));
+                l.switch(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), alerts.shots, alerts_act(&screen, |a| a.shots ^= true));
+                l.section("T3 Code");
+                l.pick(
+                    tr("Agents"),
+                    if st.found.t3.is_some() { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
+                    picks_sec!(&screen, alerts.agents, alerts_for_mut, agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
+                );
+                l.section(tr("From other programs"));
+                for id in &alerts.muted {
+                    let k = id.clone();
+                    let sk = screen.clone();
+                    l.button(&st.app_name(id), tr("Muted"), tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts_for_mut(&sk).muted.retain(|x| *x != k))));
+                }
+                if st.notes_denied {
+                    l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
+                }
+                l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
             }
-            l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
         }
         Page::Time => {
             let home = display.map_or(&cfg.home, |d| cfg.home_for(&d.key));
@@ -569,85 +593,93 @@ fn rows(l: &mut List, p: Page) {
         Page::Cpu => {
             l.section(tr("Processor"));
             let cpu = cfg.cpu_for(&screen);
-            l.section(tr("On the island"));
-            l.switch(tr("Show usage chart"), "", cpu.island.usage_chart, cpu_act(&screen, |c| c.island.usage_chart ^= true));
-            l.switch(tr("Show temperature"), "", cpu.island.temp, cpu_act(&screen, |c| c.island.temp ^= true));
-            l.switch(tr("Show temperature chart"), "", cpu.island.temp_chart, cpu_act(&screen, |c| c.island.temp_chart ^= true));
-            l.switch(tr("Show power"), "", cpu.island.power, cpu_act(&screen, |c| c.island.power ^= true));
-            l.switch(tr("Show power chart"), "", cpu.island.power_chart, cpu_act(&screen, |c| c.island.power_chart ^= true));
-            l.section(tr("In the panel"));
-            l.switch(tr("Show usage chart"), "", cpu.panel.usage_chart, cpu_act(&screen, |c| c.panel.usage_chart ^= true));
-            l.switch(tr("Show temperature"), "", cpu.panel.temp, cpu_act(&screen, |c| c.panel.temp ^= true));
-            l.switch(tr("Show temperature chart"), "", cpu.panel.temp_chart, cpu_act(&screen, |c| c.panel.temp_chart ^= true));
-            l.switch(tr("Show power"), "", cpu.panel.power, cpu_act(&screen, |c| c.panel.power ^= true));
-            l.switch(tr("Show power chart"), "", cpu.panel.power_chart, cpu_act(&screen, |c| c.panel.power_chart ^= true));
-            l.note(tr("Temperature and power appear when Windows exposes the sensors."));
+            if island {
+                l.switch(tr("Show usage chart"), "", cpu.island.usage_chart, cpu_act(&screen, |c| c.island.usage_chart ^= true));
+                l.switch(tr("Show temperature"), "", cpu.island.temp, cpu_act(&screen, |c| c.island.temp ^= true));
+                l.switch(tr("Show temperature chart"), "", cpu.island.temp_chart, cpu_act(&screen, |c| c.island.temp_chart ^= true));
+                l.switch(tr("Show power"), "", cpu.island.power, cpu_act(&screen, |c| c.island.power ^= true));
+                l.switch(tr("Show power chart"), "", cpu.island.power_chart, cpu_act(&screen, |c| c.island.power_chart ^= true));
+                l.note(tr("Temperature and power appear when Windows exposes the sensors."));
+            }
+            if panel {
+                l.switch(tr("Show usage chart"), "", cpu.panel.usage_chart, cpu_act(&screen, |c| c.panel.usage_chart ^= true));
+                l.switch(tr("Show temperature"), "", cpu.panel.temp, cpu_act(&screen, |c| c.panel.temp ^= true));
+                l.switch(tr("Show temperature chart"), "", cpu.panel.temp_chart, cpu_act(&screen, |c| c.panel.temp_chart ^= true));
+                l.switch(tr("Show power"), "", cpu.panel.power, cpu_act(&screen, |c| c.panel.power ^= true));
+                l.switch(tr("Show power chart"), "", cpu.panel.power_chart, cpu_act(&screen, |c| c.panel.power_chart ^= true));
+                l.note(tr("Temperature and power appear when Windows exposes the sensors."));
+            }
         }
         Page::Gpu => {
             l.section(tr("Graphics"));
             let gpu = cfg.gpu_for(&screen);
-            l.section(tr("On the island"));
-            l.switch(tr("Show usage chart"), "", gpu.island.usage_chart, gpu_act(&screen, |g| g.island.usage_chart ^= true));
-            l.switch(tr("Show temperature"), "", gpu.island.temp, gpu_act(&screen, |g| g.island.temp ^= true));
-            l.switch(tr("Show memory"), "", gpu.island.memory, gpu_act(&screen, |g| g.island.memory ^= true));
-            l.pick(
-                tr("VRAM"),
-                "",
-                &[
-                    (tr("Used"), gpu.island.vram == VramShow::Used, {
-                        let k = screen.clone();
-                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).island.vram = VramShow::Used) as Change
-                    }),
-                    (tr("Total"), gpu.island.vram == VramShow::Total, {
-                        let k = screen.clone();
-                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).island.vram = VramShow::Total)
-                    }),
-                    (tr("Used / Total"), gpu.island.vram == VramShow::UsedTotal, {
-                        let k = screen.clone();
-                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).island.vram = VramShow::UsedTotal)
-                    }),
-                ],
-            );
-            l.switch(tr("Show power"), "", gpu.island.power, gpu_act(&screen, |g| g.island.power ^= true));
-            l.section(tr("In the panel"));
-            l.switch(tr("Show usage chart"), "", gpu.panel.usage_chart, gpu_act(&screen, |g| g.panel.usage_chart ^= true));
-            l.switch(tr("Show temperature"), "", gpu.panel.temp, gpu_act(&screen, |g| g.panel.temp ^= true));
-            l.switch(tr("Show memory"), "", gpu.panel.memory, gpu_act(&screen, |g| g.panel.memory ^= true));
-            l.pick(
-                tr("VRAM"),
-                "",
-                &[
-                    (tr("Used"), gpu.panel.vram == VramShow::Used, {
-                        let k = screen.clone();
-                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).panel.vram = VramShow::Used) as Change
-                    }),
-                    (tr("Total"), gpu.panel.vram == VramShow::Total, {
-                        let k = screen.clone();
-                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).panel.vram = VramShow::Total)
-                    }),
-                    (tr("Used / Total"), gpu.panel.vram == VramShow::UsedTotal, {
-                        let k = screen.clone();
-                        Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).panel.vram = VramShow::UsedTotal)
-                    }),
-                ],
-            );
-            l.switch(tr("Show power"), "", gpu.panel.power, gpu_act(&screen, |g| g.panel.power ^= true));
-            l.note(tr("An NVIDIA GPU with NVML is needed"));
+            if island {
+                l.switch(tr("Show usage chart"), "", gpu.island.usage_chart, gpu_act(&screen, |g| g.island.usage_chart ^= true));
+                l.switch(tr("Show temperature"), "", gpu.island.temp, gpu_act(&screen, |g| g.island.temp ^= true));
+                l.switch(tr("Show memory"), "", gpu.island.memory, gpu_act(&screen, |g| g.island.memory ^= true));
+                l.pick(
+                    tr("VRAM"),
+                    "",
+                    &[
+                        (tr("Used"), gpu.island.vram == VramShow::Used, {
+                            let k = screen.clone();
+                            Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).island.vram = VramShow::Used) as Change
+                        }),
+                        (tr("Total"), gpu.island.vram == VramShow::Total, {
+                            let k = screen.clone();
+                            Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).island.vram = VramShow::Total)
+                        }),
+                        (tr("Used / Total"), gpu.island.vram == VramShow::UsedTotal, {
+                            let k = screen.clone();
+                            Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).island.vram = VramShow::UsedTotal)
+                        }),
+                    ],
+                );
+                l.switch(tr("Show power"), "", gpu.island.power, gpu_act(&screen, |g| g.island.power ^= true));
+                l.note(tr("An NVIDIA GPU with NVML is needed"));
+            }
+            if panel {
+                l.switch(tr("Show usage chart"), "", gpu.panel.usage_chart, gpu_act(&screen, |g| g.panel.usage_chart ^= true));
+                l.switch(tr("Show temperature"), "", gpu.panel.temp, gpu_act(&screen, |g| g.panel.temp ^= true));
+                l.switch(tr("Show memory"), "", gpu.panel.memory, gpu_act(&screen, |g| g.panel.memory ^= true));
+                l.pick(
+                    tr("VRAM"),
+                    "",
+                    &[
+                        (tr("Used"), gpu.panel.vram == VramShow::Used, {
+                            let k = screen.clone();
+                            Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).panel.vram = VramShow::Used) as Change
+                        }),
+                        (tr("Total"), gpu.panel.vram == VramShow::Total, {
+                            let k = screen.clone();
+                            Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).panel.vram = VramShow::Total)
+                        }),
+                        (tr("Used / Total"), gpu.panel.vram == VramShow::UsedTotal, {
+                            let k = screen.clone();
+                            Rc::new(move |c: &mut Config| c.gpu_for_mut(&k).panel.vram = VramShow::UsedTotal)
+                        }),
+                    ],
+                );
+                l.switch(tr("Show power"), "", gpu.panel.power, gpu_act(&screen, |g| g.panel.power ^= true));
+                l.note(tr("An NVIDIA GPU with NVML is needed"));
+            }
         }
         Page::Memory => {
             l.section(tr("Memory"));
             let memory = cfg.memory_for(&screen);
-            l.section(tr("On the island"));
-            l.switch(tr("Show usage chart"), "", memory.island.chart, memory_act(&screen, |m| m.island.chart ^= true));
-            l.switch(tr("Show percentage"), "", memory.island.percent, memory_act(&screen, |m| m.island.percent ^= true));
-            l.switch(tr("Show used memory"), "", memory.island.used, memory_act(&screen, |m| m.island.used ^= true));
-            l.switch(tr("Show total memory"), "", memory.island.total, memory_act(&screen, |m| m.island.total ^= true));
-            l.section(tr("In the panel"));
-            l.switch(tr("Show usage chart"), "", memory.panel.chart, memory_act(&screen, |m| m.panel.chart ^= true));
-            l.switch(tr("Show percentage"), "", memory.panel.percent, memory_act(&screen, |m| m.panel.percent ^= true));
-            l.switch(tr("Show used memory"), "", memory.panel.used, memory_act(&screen, |m| m.panel.used ^= true));
-            l.switch(tr("Show total memory"), "", memory.panel.total, memory_act(&screen, |m| m.panel.total ^= true));
-            l.switch(tr("Show top processes"), "", memory.panel.processes, memory_act(&screen, |m| m.panel.processes ^= true));
+            if island {
+                l.switch(tr("Show usage chart"), "", memory.island.chart, memory_act(&screen, |m| m.island.chart ^= true));
+                l.switch(tr("Show percentage"), "", memory.island.percent, memory_act(&screen, |m| m.island.percent ^= true));
+                l.switch(tr("Show used memory"), "", memory.island.used, memory_act(&screen, |m| m.island.used ^= true));
+                l.switch(tr("Show total memory"), "", memory.island.total, memory_act(&screen, |m| m.island.total ^= true));
+            }
+            if panel {
+                l.switch(tr("Show usage chart"), "", memory.panel.chart, memory_act(&screen, |m| m.panel.chart ^= true));
+                l.switch(tr("Show percentage"), "", memory.panel.percent, memory_act(&screen, |m| m.panel.percent ^= true));
+                l.switch(tr("Show used memory"), "", memory.panel.used, memory_act(&screen, |m| m.panel.used ^= true));
+                l.switch(tr("Show total memory"), "", memory.panel.total, memory_act(&screen, |m| m.panel.total ^= true));
+                l.switch(tr("Show top processes"), "", memory.panel.processes, memory_act(&screen, |m| m.panel.processes ^= true));
+            }
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));
@@ -683,79 +715,84 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Ai => {
             let ai = cfg.ai_for(&screen);
-            l.section(tr("Where the numbers come from"));
-            match st.found.t3 {
-                Some(n) => {
-                    let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"));
-                    l.switch("T3 Code", &sub, ai.t3, ai_act(&screen, |a| a.t3 ^= true))
-                }
-                None => {
-                    l.row("T3 Code", tr("Not on this PC. It knows the limits of all accounts you use in it"), 0.0);
-                }
+            if island {
+                l.section(tr("On the bar"));
+                l.pick(
+                    tr("How much to show"),
+                    tr("A click always shows everything"),
+                    picks_sec!(&screen, ai.detail, ai_for_mut, detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names, tr("Labels") => Detail::Labels),
+                );
+                l.pick(tr("Numbers and rings show"), "", picks_sec!(&screen, ai.count, ai_for_mut, count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
+                l.section(tr("Which limits"));
+                l.switch(tr("The most used"), "", ai.numbers.contains(&Number::Fullest), ai_act(&screen, |a| a.flip(Number::Fullest)));
+                l.switch(tr("5 hours"), "", ai.numbers.contains(&Number::Session), ai_act(&screen, |a| a.flip(Number::Session)));
+                l.switch(tr("Week"), "", ai.numbers.contains(&Number::Week), ai_act(&screen, |a| a.flip(Number::Week)));
+                l.switch(tr("Month"), "", ai.numbers.contains(&Number::Month), ai_act(&screen, |a| a.flip(Number::Month)));
             }
-            if st.claude_ready {
-                l.row("Claude Code", tr("Connected: limits update while you use it"), 0.0);
-            } else {
-                l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
-            }
-            l.switch("Codex", tr("Reads what it writes down on this PC"), ai.codex, ai_act(&screen, |a| a.codex ^= true));
-            match st.found.opencode {
-                Some(n) => {
-                    let sub = if !ai.opencode {
-                        tr("Reads your OpenCode Go limits from OpenCode on this PC").to_string()
-                    } else if n == 0 {
-                        tr("No limits in there").to_string()
-                    } else {
-                        format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"))
+            if panel {
+                l.section(tr("Where the numbers come from"));
+                match st.found.t3 {
+                    Some(n) => {
+                        let sub =
+                            format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"));
+                        l.switch("T3 Code", &sub, ai.t3, ai_act(&screen, |a| a.t3 ^= true))
+                    }
+                    None => {
+                        l.row("T3 Code", tr("Not on this PC. It knows the limits of all accounts you use in it"), 0.0);
+                    }
+                }
+                if st.claude_ready {
+                    l.row("Claude Code", tr("Connected: limits update while you use it"), 0.0);
+                } else {
+                    l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
+                }
+                l.switch("Codex", tr("Reads what it writes down on this PC"), ai.codex, ai_act(&screen, |a| a.codex ^= true));
+                match st.found.opencode {
+                    Some(n) => {
+                        let sub = if !ai.opencode {
+                            tr("Reads your OpenCode Go limits from OpenCode on this PC").to_string()
+                        } else if n == 0 {
+                            tr("No limits in there").to_string()
+                        } else {
+                            format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"))
+                        };
+                        l.switch("OpenCode Go", &sub, ai.opencode, ai_act(&screen, |a| a.opencode ^= true))
+                    }
+                    None => {
+                        l.row("OpenCode Go", tr("Not signed in to OpenCode Go on this PC"), 0.0);
+                    }
+                }
+                for s in &ai.sources {
+                    let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
+                    let sub = match st.found.own.get(s) {
+                        Some(0) => tr("No limits in there").to_string(),
+                        Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"),
+                        None => String::new(),
                     };
-                    l.switch("OpenCode Go", &sub, ai.opencode, ai_act(&screen, |a| a.opencode ^= true))
+                    let gone = s.clone();
+                    let sk = screen.clone();
+                    l.button(&name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ai_for_mut(&sk).sources.retain(|x| *x != gone))));
                 }
-                None => {
-                    l.row("OpenCode Go", tr("Not signed in to OpenCode Go on this PC"), 0.0);
+                l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\…\\limits.json");
+                l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
+                if !st.accounts.is_empty() {
+                    l.section(tr("Accounts"));
+                    for (p, seat) in st.accounts.iter().zip(seats(ai, &st.accounts)) {
+                        let used = p.picked(&ai.numbers, utc(st)).into_iter().next().map_or(String::new(), |w| limit(ai, w.used));
+                        let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
+                        let to = |s: Seat| -> Change {
+                            let id = p.id.clone();
+                            let sk = screen.clone();
+                            Rc::new(move |c: &mut Config| {
+                                c.ai_for_mut(&sk).accounts.insert(id.clone(), s);
+                            })
+                        };
+                        l.pick(&p.name, &sub, &[(tr("On the bar"), Seat::Bar), (tr("In the panel"), Seat::Panel), (tr("Hidden"), Seat::Hidden)].map(|(n, s)| (n, seat == s, to(s))));
+                    }
                 }
+                l.section(tr("Notifications"));
+                l.switch(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), ai.warn, ai_act(&screen, |a| a.warn ^= true));
             }
-            for s in &ai.sources {
-                let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
-                let sub = match st.found.own.get(s) {
-                    Some(0) => tr("No limits in there").to_string(),
-                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"),
-                    None => String::new(),
-                };
-                let gone = s.clone();
-                let sk = screen.clone();
-                l.button(&name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ai_for_mut(&sk).sources.retain(|x| *x != gone))));
-            }
-            l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\…\\limits.json");
-            l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
-            if !st.accounts.is_empty() {
-                l.section(tr("Accounts"));
-                for (p, seat) in st.accounts.iter().zip(seats(ai, &st.accounts)) {
-                    let used = p.picked(&ai.numbers, utc(st)).into_iter().next().map_or(String::new(), |w| limit(ai, w.used));
-                    let sub = if p.maker == p.name { used } else { format!("{}, {used}", p.maker) };
-                    let to = |s: Seat| -> Change {
-                        let id = p.id.clone();
-                        let sk = screen.clone();
-                        Rc::new(move |c: &mut Config| {
-                            c.ai_for_mut(&sk).accounts.insert(id.clone(), s);
-                        })
-                    };
-                    l.pick(&p.name, &sub, &[(tr("On the bar"), Seat::Bar), (tr("In the panel"), Seat::Panel), (tr("Hidden"), Seat::Hidden)].map(|(n, s)| (n, seat == s, to(s))));
-                }
-            }
-            l.section(tr("On the bar"));
-            l.pick(
-                tr("How much to show"),
-                tr("A click always shows everything"),
-                picks_sec!(&screen, ai.detail, ai_for_mut, detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names, tr("Labels") => Detail::Labels),
-            );
-            l.pick(tr("Numbers and rings show"), "", picks_sec!(&screen, ai.count, ai_for_mut, count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
-            l.section(tr("Which limits"));
-            l.switch(tr("The most used"), "", ai.numbers.contains(&Number::Fullest), ai_act(&screen, |a| a.flip(Number::Fullest)));
-            l.switch(tr("5 hours"), "", ai.numbers.contains(&Number::Session), ai_act(&screen, |a| a.flip(Number::Session)));
-            l.switch(tr("Week"), "", ai.numbers.contains(&Number::Week), ai_act(&screen, |a| a.flip(Number::Week)));
-            l.switch(tr("Month"), "", ai.numbers.contains(&Number::Month), ai_act(&screen, |a| a.flip(Number::Month)));
-            l.section(tr("Notifications"));
-            l.switch(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), ai.warn, ai_act(&screen, |a| a.warn ^= true));
         }
         Page::Weather => {
             l.section(tr("Weather"));
@@ -780,127 +817,140 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Tray => {
             let bar = display.map_or(&cfg.bar, |d| cfg.bar_for(&d.key));
-            l.section(tr("System tray"));
-            l.switch(tr("Show all items"), tr("Adds a button for unpinned tray icons"), bar.tray_all, bar_act(&screen, |b| b.tray_all ^= true));
-            l.switch(tr("Show icons in quick settings"), tr("Shows background tray icons in the quick settings panel"), bar.quick_tray, bar_act(&screen, |b| b.quick_tray ^= true));
-            l.section(tr("Icons"));
-            let icons: Vec<usize> = super::bar::ordered_tray(st, bar, (0..st.tray.len()).filter(|i| super::bar::tray_shown(st, *i)));
-            if icons.is_empty() {
-                l.note(tr("No icons in the background"));
+            if island {
+                l.section(tr("System tray"));
+                l.switch(tr("Show all items"), tr("Adds a button for unpinned tray icons"), bar.tray_all, bar_act(&screen, |b| b.tray_all ^= true));
+                l.section(tr("Icons"));
+                let icons: Vec<usize> = super::bar::ordered_tray(st, bar, (0..st.tray.len()).filter(|i| super::bar::tray_shown(st, *i)));
+                if icons.is_empty() {
+                    l.note(tr("No icons in the background"));
+                }
+                for i in icons {
+                    let Some(key) = st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned() else { continue };
+                    let t = &st.tray[i];
+                    let label = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
+                    let on = bar.order.contains(&Island::Tray) && (bar.tray_pins.is_empty() || bar.tray_pins.contains(&key));
+                    l.switch(&label, tr("Show on the bar"), on, Act::TrayPin(key, !on));
+                }
             }
-            for i in icons {
-                let Some(key) = st.tray_keys.get(i).filter(|k| !k.is_empty()).cloned() else { continue };
-                let t = &st.tray[i];
-                let label = if t.tip.is_empty() { tr("App in the background").to_string() } else { t.tip.replace(['\r', '\n'], " ") };
-                let on = bar.order.contains(&Island::Tray) && (bar.tray_pins.is_empty() || bar.tray_pins.contains(&key));
-                l.switch(&label, tr("Show on the bar"), on, Act::TrayPin(key, !on));
+            if panel {
+                l.section(tr("System tray"));
+                l.switch(tr("Show icons in quick settings"), tr("Shows background tray icons in the quick settings panel"), bar.quick_tray, bar_act(&screen, |b| b.quick_tray ^= true));
             }
         }
         Page::Battery => {
-            l.section("Battery Hub");
             let battery = cfg.battery_for(&screen);
-            match &st.hub {
-                Some(s) => {
-                    let n = s.ordered(&battery.hidden).len() as u64;
-                    let sub = plural(n, "device", "devices", ["urz?dzenie", "urz?dzenia", "urz?dze?"], "???");
-                    l.row(tr("Battery Hub is running"), &sub, 0.0);
-                }
-                None => {
-                    l.row(tr("Battery Hub is not running"), tr("Open Battery Hub to see device levels"), 0.0);
-                }
+            if island {
+                l.section(tr("On the bar"));
+                l.pick(
+                    tr("Show"),
+                    "",
+                    &[
+                        (tr("Lowest device"), !battery.all_on_bar, {
+                            let k = screen.clone();
+                            Rc::new(move |c: &mut Config| c.battery_for_mut(&k).all_on_bar = false) as Change
+                        }),
+                        (tr("All devices"), battery.all_on_bar, {
+                            let k = screen.clone();
+                            Rc::new(move |c: &mut Config| c.battery_for_mut(&k).all_on_bar = true)
+                        }),
+                    ],
+                );
+                l.switch(tr("Show device names"), tr("Off shows only the icon and the percentage"), !battery.hide_names, battery_act(&screen, |b| b.hide_names ^= true));
             }
-            if let Some(exe) = super::widgets::hub_exe(st, monitor) {
-                l.button(tr("Open Battery Hub"), "", tr("Open"), Act::Url(exe));
-            }
-            l.field(tr("Battery Hub executable"), tr("Leave empty to use the path Battery Hub saved"), Field::BatteryExe, tr("Path to BatteryHub.App.exe"));
-            l.section(tr("On the bar"));
-            l.pick(
-                tr("Show"),
-                "",
-                &[
-                    (tr("Lowest device"), !battery.all_on_bar, {
-                        let k = screen.clone();
-                        Rc::new(move |c: &mut Config| c.battery_for_mut(&k).all_on_bar = false) as Change
-                    }),
-                    (tr("All devices"), battery.all_on_bar, {
-                        let k = screen.clone();
-                        Rc::new(move |c: &mut Config| c.battery_for_mut(&k).all_on_bar = true)
-                    }),
-                ],
-            );
-            l.switch(tr("Show device names"), tr("Off shows only the icon and the percentage"), !battery.hide_names, battery_act(&screen, |b| b.hide_names ^= true));
-            l.section(tr("Devices"));
-            match &st.hub {
-                Some(s) if s.devices.is_empty() => l.note(tr("No devices in Battery Hub")),
-                Some(s) => {
-                    for d in s.ordered(&[]) {
-                        let on = !battery.hidden.contains(&d.id);
-                        let sub = match (d.online, d.level) {
-                            (true, Some(l)) => format!("{l}%"),
-                            (true, None) => tr("Unknown").to_string(),
-                            (false, _) => tr("Offline").to_string(),
-                        };
-                        let id = d.id.clone();
-                        let sk = screen.clone();
-                        let name = super::widgets::hub_name(st, monitor, d);
-                        l.switch(
-                            if name.is_empty() { d.name.as_str() } else { name },
-                            &sub,
-                            on,
-                            Act::Set(Rc::new(move |c| {
-                                let battery = c.battery_for_mut(&sk);
-                                if battery.hidden.contains(&id) {
-                                    battery.hidden.retain(|x| *x != id);
-                                } else {
-                                    battery.hidden.push(id.clone());
-                                }
-                            })),
-                        );
-                        let field = Field::DeviceName(d.id.clone());
-                        l.field(tr("Display name"), tr("Empty uses the device name; a space hides it"), field, &d.name);
-                        let choice = battery.icons.get(&d.id).map(|s| s.as_str()).unwrap_or("");
-                        let ctl = 5.0 * 34.0 + 4.0 * 4.0;
-                        if let Some(q) = l.row(tr("Icon"), "", ctl) {
-                            let ui = &mut *l.ui;
-                            let mut x = q.right() - ctl;
-                            for (value, glyph, label) in [
-                                ("", g::RESTART, "Automatic"),
-                                ("mouse", g::MOUSE, "Mouse"),
-                                ("keyboard", g::KEYBOARD, "Keyboard"),
-                                ("headset", g::HEADPHONES, "Headset"),
-                                ("gamepad", g::GAMEPAD, "Gamepad"),
-                            ] {
-                                let r = rect(x, q.cy() - 15.0, 34.0, 30.0);
-                                let on = choice == value;
-                                ui.p.fill(r, 9.0, if on { ui.c.accent.alpha(0.26) } else { ui.c.track });
-                                ui.p.icon(glyph, r, 15.0, if on { ui.c.accent } else { ui.c.dim });
-                                let id = d.id.clone();
-                                let sk = screen.clone();
-                                let v = value.to_string();
-                                let act = Act::Set(Rc::new(move |c: &mut Config| {
-                                    let battery = c.battery_for_mut(&sk);
-                                    if v.is_empty() {
-                                        battery.icons.remove(&id);
-                                    } else {
-                                        battery.icons.insert(id.clone(), v.clone());
-                                    }
-                                }));
-                                let s = ui.spot(r, tr(label), 9.0, act);
-                                s.role = Role::Radio(on);
-                                s.tip = Some(tr(label).into());
-                                x += 38.0;
-                            }
-                        }
-                        let key = format!("{DEVICE_ICON}{}", d.id);
-                        match battery.icons.get(&d.id).filter(|s| s.contains(":\\")) {
-                            Some(path) => {
-                                l.buttons(tr("Picture"), &smooth_platform::util::file_stem(path), &[(tr("Change icon…"), Act::ChooseIcon(key.clone())), (tr("Original icon"), Act::ResetIcon(key))]);
-                            }
-                            None => l.button(tr("Picture"), tr("A picture instead of the built-in icon"), tr("Change icon…"), Act::ChooseIcon(key)),
-                        }
+            if panel {
+                l.section("Battery Hub");
+                match &st.hub {
+                    Some(s) => {
+                        let n = s.ordered(&battery.hidden).len() as u64;
+                        let sub = plural(n, "device", "devices", ["urz?dzenie", "urz?dzenia", "urz?dze?"], "???");
+                        l.row(tr("Battery Hub is running"), &sub, 0.0);
+                    }
+                    None => {
+                        l.row(tr("Battery Hub is not running"), tr("Open Battery Hub to see device levels"), 0.0);
                     }
                 }
-                None => l.note(tr("Start Battery Hub to see its devices here.")),
+                if let Some(exe) = super::widgets::hub_exe(st, monitor) {
+                    l.button(tr("Open Battery Hub"), "", tr("Open"), Act::Url(exe));
+                }
+                l.field(tr("Battery Hub executable"), tr("Leave empty to use the path Battery Hub saved"), Field::BatteryExe, tr("Path to BatteryHub.App.exe"));
+                l.section(tr("Devices"));
+                match &st.hub {
+                    Some(s) if s.devices.is_empty() => l.note(tr("No devices in Battery Hub")),
+                    Some(s) => {
+                        for d in s.ordered(&[]) {
+                            let on = !battery.hidden.contains(&d.id);
+                            let sub = match (d.online, d.level) {
+                                (true, Some(l)) => format!("{l}%"),
+                                (true, None) => tr("Unknown").to_string(),
+                                (false, _) => tr("Offline").to_string(),
+                            };
+                            let id = d.id.clone();
+                            let sk = screen.clone();
+                            let name = super::widgets::hub_name(st, monitor, d);
+                            l.switch(
+                                if name.is_empty() { d.name.as_str() } else { name },
+                                &sub,
+                                on,
+                                Act::Set(Rc::new(move |c| {
+                                    let battery = c.battery_for_mut(&sk);
+                                    if battery.hidden.contains(&id) {
+                                        battery.hidden.retain(|x| *x != id);
+                                    } else {
+                                        battery.hidden.push(id.clone());
+                                    }
+                                })),
+                            );
+                            let field = Field::DeviceName(d.id.clone());
+                            l.field(tr("Display name"), tr("Empty uses the device name; a space hides it"), field, &d.name);
+                            let choice = battery.icons.get(&d.id).map(|s| s.as_str()).unwrap_or("");
+                            let ctl = 5.0 * 34.0 + 4.0 * 4.0;
+                            if let Some(q) = l.row(tr("Icon"), "", ctl) {
+                                let ui = &mut *l.ui;
+                                let mut x = q.right() - ctl;
+                                for (value, glyph, label) in [
+                                    ("", g::RESTART, "Automatic"),
+                                    ("mouse", g::MOUSE, "Mouse"),
+                                    ("keyboard", g::KEYBOARD, "Keyboard"),
+                                    ("headset", g::HEADPHONES, "Headset"),
+                                    ("gamepad", g::GAMEPAD, "Gamepad"),
+                                ] {
+                                    let r = rect(x, q.cy() - 15.0, 34.0, 30.0);
+                                    let on = choice == value;
+                                    ui.p.fill(r, 9.0, if on { ui.c.accent.alpha(0.26) } else { ui.c.track });
+                                    ui.p.icon(glyph, r, 15.0, if on { ui.c.accent } else { ui.c.dim });
+                                    let id = d.id.clone();
+                                    let sk = screen.clone();
+                                    let v = value.to_string();
+                                    let act = Act::Set(Rc::new(move |c: &mut Config| {
+                                        let battery = c.battery_for_mut(&sk);
+                                        if v.is_empty() {
+                                            battery.icons.remove(&id);
+                                        } else {
+                                            battery.icons.insert(id.clone(), v.clone());
+                                        }
+                                    }));
+                                    let s = ui.spot(r, tr(label), 9.0, act);
+                                    s.role = Role::Radio(on);
+                                    s.tip = Some(tr(label).into());
+                                    x += 38.0;
+                                }
+                            }
+                            let key = format!("{DEVICE_ICON}{}", d.id);
+                            match battery.icons.get(&d.id).filter(|s| s.contains(":\\")) {
+                                Some(path) => {
+                                    l.buttons(
+                                        tr("Picture"),
+                                        &smooth_platform::util::file_stem(path),
+                                        &[(tr("Change icon…"), Act::ChooseIcon(key.clone())), (tr("Original icon"), Act::ResetIcon(key))],
+                                    );
+                                }
+                                None => l.button(tr("Picture"), tr("A picture instead of the built-in icon"), tr("Change icon…"), Act::ChooseIcon(key)),
+                            }
+                        }
+                    }
+                    None => l.note(tr("Start Battery Hub to see its devices here.")),
+                }
             }
         }
         Page::Privacy => {

@@ -156,7 +156,7 @@ pub fn key(st: &State, home: &Home, w: &What) -> Key {
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
-        What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Settings(p) => ("settings".into(), if settings::has_tabs(*p) { format!("{p:?}:{:?}", st.settings_tab) } else { format!("{p:?}") }),
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
@@ -267,5 +267,11 @@ mod tests {
         assert_eq!(change(&key(&st, &st.cfg.home, &What::Quick(Quick::Main)), &key(&st, &st.cfg.home, &What::Quick(Quick::Wifi))), Change::Page);
         assert_eq!(change(&key(&st, &st.cfg.home, &What::Welcome(0)), &key(&st, &st.cfg.home, &What::Welcome(1))), Change::Page);
         assert_eq!(change(&home, &key(&st, &st.cfg.home, &What::Settings(Page::General))), Change::Page);
+        let island = key(&st, &st.cfg.home, &What::Settings(Page::Home));
+        st.settings_tab = SettingsTab::Panel;
+        assert_eq!(change(&island, &key(&st, &st.cfg.home, &What::Settings(Page::Home))), Change::Content);
+        let weather = key(&st, &st.cfg.home, &What::Settings(Page::Weather));
+        st.settings_tab = SettingsTab::Island;
+        assert_eq!(change(&weather, &key(&st, &st.cfg.home, &What::Settings(Page::Weather))), Change::InPlace);
     }
 }
