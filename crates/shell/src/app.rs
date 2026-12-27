@@ -1776,9 +1776,11 @@ impl App {
                 let c = &self.st.cfg;
                 let feeds = c.feeds_for(&key);
                 let battery = c.battery_for(&key);
+                let min_height = format!("{:.0} px", c.home_for(&key).min_height);
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &feeds.github), (Field::BatteryExe, &battery.exe)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
+                self.st.drafts.insert(Field::HomeMinHeight, TextBox::new(&min_height));
                 self.st.drafts.insert(Field::Profile, TextBox::default());
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();

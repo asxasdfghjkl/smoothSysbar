@@ -60,8 +60,8 @@ fn notes_height(st: &State) -> f32 {
         st.notes.len() as f32 * 62.0 + 8.0
     }
 }
-fn overview_height(st: &State, home: &Home) -> f32 {
-    let mut h = EMPTY_TODO.max(home.min_height);
+fn content_height(st: &State, home: &Home) -> f32 {
+    let mut h = EMPTY_TODO;
     if home.todo {
         h = h.max(todo_height(st));
     }
@@ -70,8 +70,11 @@ fn overview_height(st: &State, home: &Home) -> f32 {
     }
     h
 }
+fn overview_height(st: &State, home: &Home) -> f32 {
+    content_height(st, home).max(home.min_height)
+}
 fn visible_height(st: &State, home: &Home) -> f32 {
-    overview_height(st, home).min(320.0)
+    overview_height(st, home)
 }
 pub fn size(st: &State, home: &Home, ctx: Ctx) -> (f32, f32) {
     let h = home;
@@ -163,12 +166,13 @@ pub fn draw(ui: &mut Ui) {
             } else {
                 None
             };
+            let content = content_height(st, ui.home);
             let body = a.cut_top(visible_height(st, ui.home));
             let (ft, _) = split(foot.unwrap_or_default(), ui.home.todo, ui.home.notifications);
             if let Some(r) = ft {
                 ui.field(r, Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
             }
-            ui.out.body = Some((body, overview_height(st, ui.home)));
+            ui.out.body = Some((body, content.max(body.h)));
         }
     }
 }
@@ -351,5 +355,20 @@ pub fn body(ui: &mut Ui) {
                 notes_body(ui, &mut c);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_minimum_height_follows_the_screen_instead_of_stopping_at_320() {
+        let st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None });
+        let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let (_, short) = size(&st, &Home { min_height: 320.0, ..Default::default() }, ctx);
+        let (_, taller) = size(&st, &Home { min_height: 500.0, ..Default::default() }, ctx);
+        assert!(taller > short);
+        let (_, capped) = size(&st, &Home { min_height: 9999.0, ..Default::default() }, ctx);
+        assert_eq!(capped, ctx.h - 24.0);
     }
 }

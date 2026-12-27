@@ -803,7 +803,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github | Field::BatteryExe | Field::DeviceName(_) => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::BatteryExe | Field::HomeMinHeight | Field::DeviceName(_) => self.set_field(None),
             Field::StartGroup(_) => {
                 self.set_field(None);
                 self.st.drafts.remove(&f);
@@ -841,6 +841,22 @@ impl App {
                     Some(k) => c.battery_for_mut(k).exe = t,
                     None => c.battery.exe = t,
                 })
+            }
+            Field::HomeMinHeight => {
+                let screen = self.screen_key(self.panel_monitor());
+                let current = match &screen {
+                    Some(k) => self.st.cfg.home_for(k).min_height,
+                    None => self.st.cfg.home.min_height,
+                };
+                let lower = t.to_ascii_lowercase();
+                let clean = lower.strip_suffix("px").unwrap_or(&lower).trim();
+                let value = clean.parse::<f32>().ok().filter(|v| v.is_finite()).map_or(current, |v| v.round().max(80.0));
+                self.set(|c| match &screen {
+                    Some(k) => c.home_for_mut(k).min_height = value,
+                    None => c.home.min_height = value,
+                });
+                self.st.drafts.insert(Field::HomeMinHeight, TextBox::new(&format!("{value:.0} px")));
+                self.dirty |= topic::EDIT;
             }
             Field::DeviceName(id) => {
                 let value = if raw.is_empty() {

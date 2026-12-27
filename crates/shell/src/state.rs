@@ -171,6 +171,8 @@ pub enum Field {
     Profile,
     /// Path to Battery Hub's executable.
     BatteryExe,
+    /// Smallest height of the home panel's lists, in interface units.
+    HomeMinHeight,
     /// Custom display name of one Battery Hub device.
     DeviceName(String),
     /// Name of a named group in Start's pinned items.
@@ -771,7 +773,7 @@ impl State {
             own
         }
     }
-    pub fn pill(&self) -> Pill {
+    pub fn pill(&self, home: &Home) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
@@ -786,13 +788,13 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if home.island_media && self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some(i) = self.next_event() {
             Pill::Next(i)
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if home.island_media && self.track.is_some() {
             Pill::Media
         } else {
             Pill::Idle
@@ -863,6 +865,31 @@ mod tests {
         // With every app on every bar nothing may go missing.
         st.cfg.bar.apps_on = AppsOn::Everywhere;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn the_island_can_hide_playing_media() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None });
+        st.track = Some(os::media::Track {
+            app: "a".into(),
+            title: "t".into(),
+            artist: String::new(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 0.0,
+            at: Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            sources: 1,
+        });
+        let mut home = Home::default();
+        assert_eq!(st.pill(&home), Pill::Media);
+        home.island_media = false;
+        assert_eq!(st.pill(&home), Pill::Idle);
+        st.track.as_mut().unwrap().playing = false;
+        assert_eq!(st.pill(&Home::default()), Pill::Media);
+        assert_eq!(st.pill(&home), Pill::Idle);
     }
     #[test]
     fn a_holiday_lasts_all_day() {

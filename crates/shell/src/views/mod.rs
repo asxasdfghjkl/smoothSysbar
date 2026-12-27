@@ -137,11 +137,11 @@ pub fn change(old: &Key, new: &Key) -> Change {
     }
 }
 
-pub fn key(st: &State, w: &What) -> Key {
+pub fn key(st: &State, home: &Home, w: &What) -> Key {
     use smooth_core::config::Island as I;
     let (shell, content) = match w {
         What::Island(I::Pill) => (
-            match st.pill() {
+            match st.pill(home) {
                 Pill::Media => format!("m{}", st.track.as_ref().map_or("", |t| t.title.as_str())),
                 Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),
                 Pill::Toast => st.toast.as_ref().map_or(String::new(), |t| format!("t{}{}", t.note.id, t.note.title)),
@@ -254,18 +254,18 @@ mod tests {
     fn only_the_list_changes_under_the_same_chrome() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
         let mut st = State::new(Default::default(), look);
-        let home = key(&st, &What::Home);
+        let home = key(&st, &st.cfg.home, &What::Home);
         st.tab = Tab::Stash;
-        let todo = key(&st, &What::Home);
+        let todo = key(&st, &st.cfg.home, &What::Home);
         assert_eq!(change(&home, &todo), Change::Content);
         st.month = true;
-        assert_eq!(change(&todo, &key(&st, &What::Home)), Change::InPlace);
-        assert_eq!(change(&key(&st, &What::Settings(Page::General)), &key(&st, &What::Settings(Page::Look))), Change::Content);
-        let clips = key(&st, &What::Clips);
+        assert_eq!(change(&todo, &key(&st, &st.cfg.home, &What::Home)), Change::InPlace);
+        assert_eq!(change(&key(&st, &st.cfg.home, &What::Settings(Page::General)), &key(&st, &st.cfg.home, &What::Settings(Page::Look))), Change::Content);
+        let clips = key(&st, &st.cfg.home, &What::Clips);
         st.sort = smooth_core::stash::Sort::Pictures;
-        assert_eq!(change(&clips, &key(&st, &What::Clips)), Change::Content);
-        assert_eq!(change(&key(&st, &What::Quick(Quick::Main)), &key(&st, &What::Quick(Quick::Wifi))), Change::Page);
-        assert_eq!(change(&key(&st, &What::Welcome(0)), &key(&st, &What::Welcome(1))), Change::Page);
-        assert_eq!(change(&home, &key(&st, &What::Settings(Page::General))), Change::Page);
+        assert_eq!(change(&clips, &key(&st, &st.cfg.home, &What::Clips)), Change::Content);
+        assert_eq!(change(&key(&st, &st.cfg.home, &What::Quick(Quick::Main)), &key(&st, &st.cfg.home, &What::Quick(Quick::Wifi))), Change::Page);
+        assert_eq!(change(&key(&st, &st.cfg.home, &What::Welcome(0)), &key(&st, &st.cfg.home, &What::Welcome(1))), Change::Page);
+        assert_eq!(change(&home, &key(&st, &st.cfg.home, &What::Settings(Page::General))), Change::Page);
     }
 }

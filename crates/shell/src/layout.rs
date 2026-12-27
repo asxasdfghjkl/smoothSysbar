@@ -70,7 +70,7 @@ pub fn islands(st: &State, bar: &Bar, sh: &Shared, ctx: &mut Ctx, grown: Option<
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(bar: &Bar, st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if bar.magnify { 16.0 } else { 10.0 };
-    let inset = MARGIN + bar::pill_height(st) + gap;
+    let inset = MARGIN + bar::pill_height(st, st.home_at(ctx.monitor)) + gap;
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
     let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));

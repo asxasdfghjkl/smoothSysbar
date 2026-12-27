@@ -273,6 +273,8 @@ impl Bar {
 #[serde(default)]
 pub struct Home {
     pub media: bool,
+    /// Show the playing media on the Home island (the pill).
+    pub island_media: bool,
     pub timer: bool,
     pub stash: bool,
     pub todo: bool,
@@ -576,7 +578,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, min_height: 160.0 }
+        Self { media: true, island_media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, min_height: 160.0 }
     }
 }
 impl Default for WeatherCfg {
@@ -948,7 +950,7 @@ fn repair_bar(bar: &mut Bar) {
 }
 fn repair_home(home: &mut Home) {
     home.focus_minutes = home.focus_minutes.clamp(1, 240);
-    home.min_height = if home.min_height.is_finite() { home.min_height.clamp(80.0, 320.0) } else { 160.0 };
+    home.min_height = if home.min_height.is_finite() { home.min_height.max(80.0) } else { 160.0 };
 }
 
 #[cfg(test)]
@@ -1037,10 +1039,11 @@ mod tests {
     #[test]
     fn home_minimum_height_and_cpu_panel_options_round_trip() {
         let c = Config::default();
-        assert_eq!((c.home.min_height, c.cpu.island.usage_chart, c.cpu.panel.temp), (160.0, true, true));
+        assert_eq!((c.home.min_height, c.home.island_media, c.cpu.island.usage_chart, c.cpu.panel.temp), (160.0, true, true, true));
         assert_eq!((c.gpu.island.memory, c.memory.panel.processes), (true, true));
         let mut c = c;
         c.home.min_height = 240.0;
+        c.home.island_media = false;
         c.cpu.island.usage_chart = false;
         c.cpu.panel.temp_chart = false;
         c.gpu.panel.power = false;
@@ -1050,11 +1053,22 @@ mod tests {
         let text = toml::to_string_pretty(&c).unwrap();
         let back = Config::parse(&text);
         assert_eq!(
-            (back.home.min_height, back.cpu.island.usage_chart, back.cpu.panel.temp_chart, back.gpu.panel.power, back.memory.island.total, back.memory.island.percent, back.memory.panel.processes),
-            (240.0, false, false, false, true, false, false)
+            (
+                back.home.min_height,
+                back.home.island_media,
+                back.cpu.island.usage_chart,
+                back.cpu.panel.temp_chart,
+                back.gpu.panel.power,
+                back.memory.island.total,
+                back.memory.island.percent,
+                back.memory.panel.processes
+            ),
+            (240.0, false, false, false, false, true, false, false)
         );
         assert!(back.memory.panel.percent);
-        assert_eq!(Config::parse("[home]\nmin_height = 9999\n").home.min_height, 320.0);
+        assert_eq!(Config::parse("[home]\nmin_height = 9999\n").home.min_height, 9999.0);
+        assert_eq!(Config::parse("[home]\nmin_height = 20\n").home.min_height, 80.0);
+        assert!(Config::parse("[home]\nmedia = true\n").home.island_media);
         let old = Config::parse("[cpu]\nchart = false\ntemp = false\ntemp_chart = false\npower = false\npower_chart = false\n");
         assert!(!old.cpu.island.usage_chart && !old.cpu.panel.usage_chart && !old.cpu.island.power_chart && !old.cpu.panel.power_chart);
     }

@@ -271,6 +271,7 @@ Hidden from the bar = 已從工具列隱藏
 Show again = 重新顯示
 What the pill opens = 膠囊開啟的內容
 Music = 音樂
+Show playing media = 顯示播放中的媒體
 Timer and focus = 計時器與專注
 Remembers what you copied = 記住你複製的內容
 Calendar = 行事曆

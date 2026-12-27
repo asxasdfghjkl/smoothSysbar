@@ -508,16 +508,14 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Home => {
             let home = display.map_or(&cfg.home, |d| cfg.home_for(&d.key));
+            l.section(tr("On the island"));
+            l.switch(tr("Show playing media"), "", home.island_media, home_act(&screen, |h| h.island_media ^= true));
             l.section(tr("Home panel"));
             l.switch(tr("Music"), "", home.media, home_act(&screen, |h| h.media ^= true));
             l.switch(tr("Stash"), tr("Remembers what you copied"), home.stash, home_act(&screen, |h| h.stash ^= true));
             l.switch(tr("To do"), "", home.todo, home_act(&screen, |h| h.todo ^= true));
             l.switch(tr("Notifications"), "", home.notifications, home_act(&screen, |h| h.notifications ^= true));
-            l.pick(
-                tr("Minimum height"),
-                tr("Keeps the list tall enough when it is empty"),
-                picks_home!(screen, home.min_height, min_height; "120 px" => 120.0, "160 px" => 160.0, "200 px" => 200.0, "240 px" => 240.0),
-            );
+            l.field(tr("Minimum height"), tr("Keeps the list tall enough when it is empty"), Field::HomeMinHeight, "160 px");
             l.section(tr("Notifications"));
             let alerts = cfg.alerts_for(&screen);
             l.switch(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), alerts.do_not_disturb, alerts_act(&screen, |a| a.do_not_disturb ^= true));

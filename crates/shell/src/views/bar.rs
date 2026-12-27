@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Bar, Count, Detail, DiskShows, Island, Number};
+use smooth_core::config::{Ai, Bar, Count, Detail, DiskShows, Home, Island, Number};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
@@ -14,6 +14,11 @@ use smooth_core::{rect, Rect};
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+/// The bell and its gaps, at the start of every pill.
+const BELL_LEAD: f32 = 14.0;
+const BELL_W: f32 = 28.0;
+const BELL_GAP: f32 = 10.0;
+const BELL_PREFIX: f32 = BELL_LEAD + BELL_W + BELL_GAP;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -84,26 +89,27 @@ pub fn unpinned_tray(st: &State, bar: &Bar) -> Vec<usize> {
 }
 
 pub fn size(st: &State, bar: &Bar, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let h = if i == Island::Pill { pill_height(st) } else { H };
+    let h = if i == Island::Pill { pill_height(st, st.home_at(ctx.monitor)) } else { H };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, bar, ctx, i);
     (f.x.ceil(), h)
 }
-pub fn pill_height(st: &State) -> f32 {
-    match st.pill() {
+pub fn pill_height(st: &State, home: &Home) -> f32 {
+    match st.pill(home) {
         Pill::Toast => 62.0,
         _ => PILL_H,
     }
 }
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h, bar) = (ui.st, ui.ctx, ui.c, ui.p.area().h, ui.bar);
+    let home = st.home_at(ctx.monitor);
     let sh = ui.p.shared();
-    if let Some(whole) = whole(st, i) {
+    if let Some(whole) = whole(st, home, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar(Some(i))));
         s.detail = detail(st, bar, ctx.monitor, i);
-        s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
+        s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill(home) == Pill::Shot);
         // Without words on it, it says them when pointed at.
         s.tip = (i == Island::Ai && st.ai_at(ctx.monitor).detail == Detail::Rings).then(|| s.detail.clone());
     }
@@ -114,6 +120,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
 fn detail(st: &State, bar: &Bar, monitor: isize, i: Island) -> String {
     let s = &st.stats;
     match i {
+        Island::Pill => format!("{}: {}", tr("Notifications"), st.unread()),
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
         Island::Cpu => percent(s.cpu),
         Island::Gpu => {
@@ -175,10 +182,10 @@ fn detail(st: &State, bar: &Bar, monitor: isize, i: Island) -> String {
 }
 
 /// Islands that are one big button: what they are called and what they open.
-fn whole(st: &State, i: Island) -> Option<(String, Act)> {
+fn whole(st: &State, home: &Home, i: Island) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
     match i {
-        Island::Pill => Some(match st.pill() {
+        Island::Pill => Some(match st.pill(home) {
             Pill::Toast => {
                 let t = st.toast.as_ref()?;
                 (
@@ -345,7 +352,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
     let monitor = ctx.monitor;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st),
+        Island::Pill => return pill(f, st, ctx.monitor),
         Island::Apps => return apps(f, st, bar, ctx),
         Island::Status => {
             f.gap(6.0);
@@ -847,16 +854,34 @@ pub fn music_color(st: &State) -> Color {
 pub fn shot_place(st: &State) -> Option<Rect> {
     let p = st.stash.get(st.shot?.id)?.picture?;
     let w = (SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 64.0).round();
-    Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
+    Some(rect(BELL_PREFIX + SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-fn pill(f: &mut Flow, st: &State) {
+/// The bell at the start of every pill, with how many notifications wait inside it.
+fn bell(f: &mut Flow, st: &State) {
     let c = f.c;
-    match st.pill() {
+    let n = st.unread();
+    let text = if n > 99 { "99+".to_string() } else { n.to_string() };
+    let (icon_col, ink) = if n > 0 { (c.accent, c.on_accent) } else { (c.dim, c.solid) };
+    f.add(BELL_W, |ui, r| {
+        ui.p.icon(g::BELL_SOLID, r.center(22.0, 22.0), 21.0, icon_col);
+        let size = match text.len() {
+            1 => 10.5,
+            2 => 9.0,
+            _ => 7.5,
+        };
+        ui.center(&text, rect(r.cx() - 12.0, r.cy() - 9.0, 24.0, 14.0), size, 700, ink);
+    });
+}
+
+fn pill(f: &mut Flow, st: &State, monitor: isize) {
+    let c = f.c;
+    let home = st.home_at(monitor);
+    f.gap(BELL_LEAD);
+    bell(f, st);
+    f.gap(BELL_GAP);
+    match st.pill(home) {
         Pill::Idle => {
-            f.gap(18.0);
-            f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
-            f.gap(9.0);
             f.text(&greeting(st), 13.5, 600, c.text);
             f.gap(20.0);
         }
@@ -864,7 +889,6 @@ fn pill(f: &mut Flow, st: &State) {
             let list = st.busy_agents();
             let Some(a) = list.first() else { return };
             let waits = a.phase.waits();
-            f.gap(11.0);
             f.add(26.0, |ui, r| match st.t3() {
                 Some(a) => ui.picture(&IconRef::App(a.id.clone()), r.center(26.0, 26.0)),
                 None => ui.p.icon(g::CODE, r, 16.0, c.dim),
@@ -888,7 +912,6 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Media => {
             let Some(t) = &st.track else { return };
-            f.gap(8.0);
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
                 match &st.cover {
@@ -919,7 +942,6 @@ fn pill(f: &mut Flow, st: &State) {
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
             let left = t.left().as_secs_f32();
-            f.gap(10.0);
             f.add(28.0, |ui, r| {
                 ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, left / t.total.max(1) as f32, c.accent, c.track);
                 ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
@@ -949,7 +971,6 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Toast => {
             let Some(Toast { note: n, .. }) = &st.toast else { return };
-            f.gap(16.0);
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
                 Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
@@ -994,7 +1015,6 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Code => {
             let Some(k) = &st.code else { return };
-            f.gap(18.0);
             f.icon(g::KEY, 14.0, c.dim);
             f.gap(9.0);
             f.text(&spaced(&k.digits), 16.0, 600, c.text);
@@ -1004,7 +1024,6 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Volume => {
             let v = if st.sound.muted { 0.0 } else { st.sound.volume };
-            f.gap(16.0);
             f.icon(volume_glyph(st), 16.0, c.text);
             f.gap(12.0);
             f.add(130.0, |ui, r| {
@@ -1019,7 +1038,6 @@ fn pill(f: &mut Flow, st: &State) {
         Pill::Next(i) => {
             let e = &st.events_at(st.main)[i];
             let min = (e.start - st.now + 59) / 60;
-            f.gap(16.0);
             f.icon(g::CALENDAR, 15.0, c.accent);
             f.gap(10.0);
             let w = f.sh.measure(&e.title, 13.0, 600, None).0.min(210.0).ceil() + 1.0;
