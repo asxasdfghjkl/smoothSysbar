@@ -627,7 +627,7 @@ pub struct Ai {
 }
 
 /// Battery Hub's device battery levels: what not to show, and how much of it on the bar.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BatteryCfg {
     /// Ids of devices not shown on the bar or in the panel.
@@ -638,6 +638,8 @@ pub struct BatteryCfg {
     pub hide_names: bool,
     /// Stack several devices over two rows of smaller text; one device keeps its normal look.
     pub compact: bool,
+    /// Show the device's active configuration/profile name on the bar after its name.
+    pub show_profile: bool,
     /// Battery Hub's executable, for opening it. Empty uses the path Battery Hub saved.
     pub exe: String,
     /// Custom display names by device id; empty or missing uses the name Battery Hub reports.
@@ -645,6 +647,11 @@ pub struct BatteryCfg {
     /// Icons by device id: a built-in kind (`mouse`, `keyboard`, `headset`, `gamepad`,
     /// `speaker`) or a picture file; missing uses the device's kind.
     pub icons: BTreeMap<String, String>,
+}
+impl Default for BatteryCfg {
+    fn default() -> Self {
+        Self { hidden: Vec::new(), all_on_bar: false, hide_names: false, compact: false, show_profile: true, exe: String::new(), names: BTreeMap::new(), icons: BTreeMap::new() }
+    }
 }
 
 /// Dynamic lock: lock the computer when the paired phone's Bluetooth signal goes away.
@@ -1305,7 +1312,9 @@ mod tests {
         c.battery.all_on_bar = true;
         c.battery.hide_names = true;
         c.battery.compact = true;
+        c.battery.show_profile = false;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        assert!(Config::default().battery.show_profile);
     }
     #[test]
     fn start_alignment_is_saved_with_the_profile_and_migrates_the_old_global_value() {

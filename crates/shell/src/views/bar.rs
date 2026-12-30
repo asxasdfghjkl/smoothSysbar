@@ -254,7 +254,7 @@ fn battery_compact(f: &mut Flow, devices: &[&smooth_core::battery::Device], batt
         let mut w = ICON;
         if !battery.hide_names && !name.is_empty() {
             w += 4.0 + run_w(sh, name, 11.5, 600);
-            if !d.config.is_empty() {
+            if battery.show_profile && !d.config.is_empty() {
                 w += 3.0 + run_w(sh, "·", 10.5, 400) + 3.0 + run_w(sh, &d.config, 10.5, 400);
             }
         }
@@ -291,7 +291,7 @@ fn battery_compact(f: &mut Flow, devices: &[&smooth_core::battery::Device], batt
                     let nw = run_w(sh, name, 11.5, 600);
                     ui.text(name, rect(rx, y, nw, 17.0), 11.5, 600, col);
                     rx += nw;
-                    if !d.config.is_empty() {
+                    if battery.show_profile && !d.config.is_empty() {
                         rx += 3.0;
                         let dw = run_w(sh, "·", 10.5, 400);
                         ui.text("·", rect(rx, y, dw, 17.0), 10.5, 400, c.faint);
@@ -1015,7 +1015,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     f.gap(if battery.hide_names || name.is_empty() { 5.0 } else { 6.0 });
                     if !battery.hide_names && !name.is_empty() {
                         f.text(name, 13.0, 600, col);
-                        if !d.config.is_empty() {
+                        if battery.show_profile && !d.config.is_empty() {
                             f.gap(5.0);
                             f.text("·", 12.0, 400, c.faint);
                             f.gap(5.0);
