@@ -577,6 +577,36 @@ impl App {
             Act::BatteryRefresh => {
                 jobs::battery_hub(&self.link, true);
             }
+            Act::LockClick => {
+                let now = Instant::now();
+                let again = self.lock_click.take().is_some_and(|(m, t)| m == at.monitor && t.elapsed() < tray::double_click_time());
+                if again {
+                    self.cancel(Tick::LockClick);
+                    self.toggle_dynamic_lock();
+                } else {
+                    self.lock_click = Some((at.monitor, now));
+                    self.later(Tick::LockClick, tray::double_click_time().as_millis() as u64);
+                }
+            }
+            Act::LockToggle => self.toggle_dynamic_lock(),
+            Act::LockPause(mins) => {
+                let now = Instant::now();
+                match mins {
+                    Some(m) => {
+                        if let Some(until) = now.checked_add(Duration::from_secs(m as u64 * 60)) {
+                            self.st.lock.pause(until, now);
+                        }
+                    }
+                    None => self.st.lock.resume(now),
+                }
+                self.after_lock();
+            }
+            Act::LockDevice(id, name) => self.choose_lock_device(id, name),
+            Act::LockDevices => {
+                self.st.phone_scanned = false;
+                jobs::phone_devices(&self.link);
+                self.dirty |= topic::LOCK;
+            }
             Act::ColorPicker => {
                 self.close(false);
                 crate::pick::colour(&self.link);

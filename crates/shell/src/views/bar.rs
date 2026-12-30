@@ -1,6 +1,7 @@
 //! The bar: the islands and the pill at rest.
 use crate::state::*;
 use crate::ui::*;
+use crate::views::widgets::LockView;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
@@ -10,6 +11,7 @@ use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
 use smooth_core::{rect, Rect};
+use std::time::Instant;
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
@@ -177,6 +179,27 @@ fn detail(st: &State, bar: &Bar, monitor: isize, i: Island) -> String {
                 },
             }
         }
+        Island::DynamicLock => {
+            let now = Instant::now();
+            let view = crate::views::widgets::lock_view(st, now);
+            let name = if st.cfg.lock.name.is_empty() { tr("No phone chosen") } else { st.cfg.lock.name.as_str() };
+            match view {
+                LockView::Disabled => format!("{}: {}", name, tr("Off")),
+                LockView::NoDevice => tr("Choose your phone in settings").to_string(),
+                LockView::RadioOff => tr("Bluetooth is off or unavailable").to_string(),
+                LockView::Error => tr("Could not check the phone").to_string(),
+                LockView::Paused => match st.lock.paused_remaining(now) {
+                    Some(d) => format!("{}: {} {}", tr("Paused"), name, smooth_core::date::span(d.as_secs() as i64)),
+                    None => format!("{}: {}", tr("Paused"), name),
+                },
+                LockView::Searching => format!("{}: {}", name, tr("Searching")),
+                LockView::Present => format!("{}: {}", name, tr("Connected")),
+                LockView::Lost => match st.lock.remaining(now, st.cfg.lock.absent_secs) {
+                    Some(d) if !d.is_zero() => format!("{}: {}", tr("Locking in"), smooth_core::date::span(d.as_secs().max(1) as i64)),
+                    _ => format!("{}: {}", name, tr("No signal")),
+                },
+            }
+        }
         _ => String::new(),
     }
 }
@@ -216,6 +239,7 @@ fn whole(st: &State, home: &Home, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::Battery => w("Device battery"),
+        Island::DynamicLock => Some((tr("Dynamic lock").to_string(), Act::LockClick)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -712,6 +736,38 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     f.sized(&format!("{}%", level.unwrap_or(0)), "100%", 13.0, 600, col);
                 }
             }
+        }
+        Island::DynamicLock => {
+            let now = Instant::now();
+            let view = crate::views::widgets::lock_view(st, now);
+            let signal = crate::views::widgets::lock_signal(st);
+            let (text, col) = match view {
+                LockView::Disabled => (tr("Off").to_string(), c.dim),
+                LockView::NoDevice => (tr("Not set").to_string(), c.dim),
+                LockView::RadioOff => (tr("Bluetooth off").to_string(), c.dim),
+                LockView::Error => (tr("Unavailable").to_string(), c.warn),
+                LockView::Paused => {
+                    let text = st.lock.paused_remaining(now).map_or_else(|| tr("Paused").to_string(), |d| format!("{} {}", tr("Paused"), smooth_core::date::span(d.as_secs() as i64)));
+                    (text, c.warn)
+                }
+                LockView::Searching => (tr("Searching").to_string(), c.dim),
+                LockView::Present => (tr("Connected").to_string(), c.text),
+                LockView::Lost => {
+                    let text = st.lock.remaining(now, st.cfg.lock.absent_secs).map_or_else(|| tr("No signal").to_string(), |d| format!("{}s", d.as_secs().max(1)));
+                    (text, c.warn)
+                }
+            };
+            f.icon(
+                g::PHONE,
+                15.0,
+                match signal {
+                    Some(true) => c.good,
+                    Some(false) => c.warn,
+                    None => c.dim,
+                },
+            );
+            f.gap(6.0);
+            f.text(&text, 13.0, 600, col);
         }
         Island::Tray => {
             for i in pinned_tray(st, bar) {

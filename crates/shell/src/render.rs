@@ -457,15 +457,24 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Gpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Battery, Island::Disk];
+    cfg.bar.order =
+        vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Gpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Battery, Island::DynamicLock, Island::Disk];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.feeds.github = "ada".into();
+    cfg.lock.enabled = true;
+    cfg.lock.device = "demo-phone".into();
+    cfg.lock.name = "Pixel 9".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None });
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();
     st.displays = vec![Display { id: 1, key: "\\\\.\\DISPLAY1".into(), number: 1, primary: true }];
+    st.phone = os::phone::Status { device: "demo-phone".into(), state: os::phone::State::Present };
+    st.phone_devices =
+        vec![os::phone::Device { id: "demo-phone".into(), name: "Pixel 9".into(), connected: true }, os::phone::Device { id: "demo-work".into(), name: "Work phone".into(), connected: false }];
+    st.phone_scanned = true;
+    st.lock.observe(true, Instant::now() - Duration::from_secs(2));
     st.cfg.save_profile("Work");
     st.cfg.assign_profile("\\\\.\\DISPLAY1", Some("Work"));
     let picture = match wall {

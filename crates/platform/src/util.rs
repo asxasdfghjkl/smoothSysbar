@@ -63,6 +63,17 @@ pub fn to_local(utc: i64) -> i64 {
 pub fn local_now() -> i64 {
     to_local(now())
 }
+/// Seconds since the last keyboard or mouse input.
+pub fn idle_secs() -> u32 {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    unsafe {
+        let mut info = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+        if !GetLastInputInfo(&mut info).as_bool() {
+            return 0;
+        }
+        GetTickCount().wrapping_sub(info.dwTime) / 1000
+    }
+}
 
 pub fn reg_u32(root: HKEY, path: &str, name: &str) -> Option<u32> {
     let (mut v, mut n) = (0u32, 4u32);

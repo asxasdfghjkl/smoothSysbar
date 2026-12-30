@@ -7,6 +7,7 @@ use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
+use smooth_core::lock::Machine;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
@@ -97,6 +98,7 @@ pub enum Page {
     Weather,
     Github,
     Battery,
+    DynamicLock,
     Tray,
     Apps,
 }
@@ -104,7 +106,7 @@ impl Page {
     /// Categories of the settings sidebar. Island settings are opened from their island instead.
     pub const ALL: [Page; 7] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Keys, Page::Privacy, Page::About];
     /// Every page, also the ones reached from islands; used for rendering views.
-    pub const EVERY: [Page; 18] = [
+    pub const EVERY: [Page; 19] = [
         Page::General,
         Page::Profiles,
         Page::Look,
@@ -119,6 +121,7 @@ impl Page {
         Page::Weather,
         Page::Github,
         Page::Battery,
+        Page::DynamicLock,
         Page::Tray,
         Page::Apps,
         Page::Privacy,
@@ -137,6 +140,7 @@ pub fn island_settings_page(i: Island) -> Option<Page> {
         Island::Ai => Some(Page::Ai),
         Island::Github => Some(Page::Github),
         Island::Battery => Some(Page::Battery),
+        Island::DynamicLock => Some(Page::DynamicLock),
         Island::Tray => Some(Page::Tray),
         Island::Apps => Some(Page::Apps),
         _ => None,
@@ -307,6 +311,15 @@ pub enum Act {
     LookForUpdate,
     /// Ask Battery Hub to poll its devices now.
     BatteryRefresh,
+    /// The dynamic lock island: one click opens its panel, two toggle the lock.
+    LockClick,
+    LockToggle,
+    /// Suppress the dynamic lock for this many minutes; `None` resumes now.
+    LockPause(Option<u32>),
+    /// Choose the paired phone used as the key: Windows device id and shown name.
+    LockDevice(String, String),
+    /// Look for paired phones again.
+    LockDevices,
     Update,
     ApplyProfile(String),
     OverwriteProfile(String),
@@ -511,6 +524,12 @@ pub struct State {
     pub found: crate::jobs::Found,
     /// Battery Hub's devices, once it has answered; `None` when it is not running.
     pub hub: Option<smooth_core::battery::Snapshot>,
+    /// Dynamic lock: what the phone radio last said, the paired phones to choose from, and the
+    /// arming/countdown/pause state of the lock itself.
+    pub phone: os::phone::Status,
+    pub phone_devices: Vec<os::phone::Device>,
+    pub phone_scanned: bool,
+    pub lock: Machine,
     /// Public contributions by GitHub user name.
     pub github: HashMap<String, Vec<(Date, u8, u32)>>,
     pub update: Update,
@@ -558,6 +577,7 @@ impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
+        let lock_on = cfg.lock.enabled;
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
@@ -616,6 +636,10 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             hub: None,
+            phone: os::phone::Status::default(),
+            phone_devices: vec![],
+            phone_scanned: false,
+            lock: Machine::new(lock_on),
             github: HashMap::new(),
             update: Update::default(),
             wallpaper: None,

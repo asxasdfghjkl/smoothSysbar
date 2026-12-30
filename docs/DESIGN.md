@@ -237,6 +237,16 @@ Each device can be given a custom display name and icon by its Battery Hub id in
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
+## Dynamic lock
+
+The dynamic lock island locks the session when a paired Bluetooth phone goes away. It is a convenience, not a security boundary: Bluetooth proximity can be relayed or spoofed, and unlocking stays with Windows Hello, PIN or password. Windows' own Dynamic Lock should be left off when this is enabled.
+
+`platform/phone.rs` watches the chosen classic Bluetooth device on a worker thread. Cached `ConnectionStatus` alone is not trusted — an idle phone is often disconnected — so when it is not connected the worker sends an uncached SDP query (`GetRfcommServicesWithCacheModeAsync(Uncached)`) and treats success as present. Public Windows APIs expose no classic Bluetooth RSSI, so the island shows presence, not dBm. The worker is only asked to watch while `[lock].enabled` is true, the island is on a bar, or its panel or settings page is open.
+
+`core/lock.rs` is the state machine. Unlocking, enabling, changing the phone or the radio failing to answer disarms it; the phone must be seen at least once before losing it starts a countdown. While armed, a lost phone starts `absent_secs` (default 45 s); reconnecting cancels it, and the session locks only when the configured idle guard (`idle_secs`, default 30 s, 0 turns it off) is also met. A timed pause (15 min, 1 hour or 4 hours on the panel; runtime only) suppresses locking; if the phone is still absent when it ends, the countdown starts again from the end of the pause. Bluetooth being off on this computer never locks.
+
+The island shows the signal (phone icon colour) and lock state: one click opens the panel after the double-click interval, two clicks toggle the master switch, stored in `[lock].enabled` in `config.toml`. The panel has the status card, the switch and the pause buttons; its gear opens Settings → Dynamic lock for choosing the paired phone, the absence delay and the idle guard. `[lock]` is global and is not part of per-screen profiles.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its

@@ -60,6 +60,9 @@ pub enum Msg {
     Github(String, Vec<(Date, u8, u32)>),
     /// Battery Hub's devices; `None` when it is not running or did not answer.
     BatteryHub(Option<smooth_core::battery::Snapshot>),
+    /// The dynamic lock's phone radio and the paired phones to choose from.
+    Phone(os::phone::Status),
+    PhoneDevices(Vec<os::phone::Device>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -466,6 +469,12 @@ pub fn battery_hub(link: &Link, refresh: bool) {
         let state = os::battery_hub::state(refresh).and_then(|text| smooth_core::battery::parse(&text));
         link.send(Msg::BatteryHub(state));
     });
+}
+
+/// Paired classic Bluetooth devices, for choosing the phone the dynamic lock watches.
+pub fn phone_devices(link: &Link) {
+    let link = link.clone();
+    thread("phone devices", move || link.send(Msg::PhoneDevices(os::phone::paired())));
 }
 
 /// A page, asked for at most every five minutes.

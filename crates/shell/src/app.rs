@@ -14,6 +14,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
+use smooth_core::lock::Machine;
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
@@ -83,6 +84,10 @@ pub enum Tick {
     Trim,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
+    /// The second click of a double click on the dynamic lock island did not come.
+    LockClick,
+    /// Countdown, pause expiry and idle check for the dynamic lock.
+    Lock,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
 }
@@ -130,6 +135,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub stats: Sender<Option<bool>>,
     pub clips: Sender<()>,
+    pub phone: Sender<os::phone::Cmd>,
     pub loader: Loader,
 }
 
@@ -201,6 +207,10 @@ pub struct App {
     /// How many times in a row the screens could not be set up.
     failed: u32,
     pub tray_click: Option<(usize, Instant)>,
+    /// The first click on the dynamic lock island, and what to do if no second follows.
+    pub lock_click: Option<(isize, Instant)>,
+    /// The device id the phone worker is watching; empty when it need not watch.
+    phone_target: String,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
@@ -273,6 +283,7 @@ impl App {
             light: power::brightness(link.post(Msg::Screens)),
             stats: jobs::stats(&link),
             clips: jobs::clips(&link),
+            phone: os::phone::start(link.post(Msg::Phone)),
             loader: Loader::new(&link),
         };
         let mut a = App {
@@ -317,6 +328,8 @@ impl App {
             notes_all: vec![],
             failed: 0,
             tray_click: None,
+            lock_click: None,
+            phone_target: String::new(),
             starting: vec![],
             switch_all: vec![],
             pasting: None,
@@ -336,6 +349,7 @@ impl App {
         a.look();
         a.windows();
         a.build()?;
+        a.sync_phone();
         a.take_over();
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
@@ -377,6 +391,76 @@ impl App {
     }
     pub fn waiting(&self, t: Tick) -> bool {
         self.timers.iter().any(|x| x.0 == t)
+    }
+
+    /// Whether anything still needs the phone radio: the lock itself, the island on a bar, or one
+    /// of its panels.
+    fn phone_wanted(&self) -> bool {
+        let panel = self.shown.panel.as_ref().map(|p| &p.what);
+        let open = matches!(panel, Some(What::Widget(Island::DynamicLock)) | Some(What::Settings(Page::DynamicLock)));
+        let on_bar = self.st.cfg.bar.order.contains(&Island::DynamicLock) || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).order.contains(&Island::DynamicLock));
+        self.st.cfg.lock.enabled || on_bar || open
+    }
+    /// Tell the phone worker which paired device to watch, or to stop when nothing needs it.
+    pub fn sync_phone(&mut self) {
+        let target = if self.phone_wanted() { self.st.cfg.lock.device.clone() } else { String::new() };
+        if target == self.phone_target {
+            return;
+        }
+        self.phone_target = target.clone();
+        let _ = self.to.phone.send(os::phone::Cmd::Watch(target.clone()));
+        self.st.phone = os::phone::Status { device: target, state: os::phone::State::NoDevice };
+        self.st.lock.unavailable();
+        self.dirty |= topic::LOCK;
+    }
+    fn lock_needs_tick(&self, now: Instant) -> bool {
+        self.st.cfg.lock.enabled && self.visible && (self.st.lock.is_paused(now) || self.st.lock.is_lost())
+    }
+    /// Refresh the lock after something changed, and keep a one-second tick while a countdown or
+    /// pause is running.
+    pub fn after_lock(&mut self) {
+        self.dirty |= topic::LOCK;
+        if self.lock_needs_tick(Instant::now()) {
+            self.after(Tick::Lock, 1000);
+        } else {
+            self.cancel(Tick::Lock);
+        }
+    }
+    fn lock_tick(&mut self) {
+        let now = Instant::now();
+        let cfg = &self.st.cfg.lock;
+        let idle_now = if cfg.idle_secs > 0 { util::idle_secs() } else { 0 };
+        let lock_now = self.st.lock.tick(now, cfg.absent_secs, cfg.idle_secs, idle_now, self.visible);
+        if lock_now {
+            util::session::lock();
+        }
+        self.after_lock();
+    }
+    /// Turn the dynamic lock on or off, from the island's double click or the panel switch.
+    pub fn toggle_dynamic_lock(&mut self) {
+        let on = !self.st.cfg.lock.enabled;
+        self.set(|c| c.lock.enabled = on);
+        let present = match self.st.phone.state {
+            os::phone::State::Present => Some(true),
+            os::phone::State::Absent => Some(false),
+            _ => None,
+        };
+        self.st.lock.set_enabled(on, Instant::now(), present);
+        self.sync_phone();
+        self.after_lock();
+    }
+    /// Choose another paired phone; the new device must be seen before its absence counts.
+    pub fn choose_lock_device(&mut self, id: String, name: String) {
+        self.set(|c| {
+            c.lock.device = id;
+            c.lock.name = name;
+        });
+        let enabled = self.st.cfg.lock.enabled;
+        self.st.lock = Machine::new(enabled);
+        self.st.phone = os::phone::Status::default();
+        self.phone_target.clear();
+        self.sync_phone();
+        self.after_lock();
     }
 
     pub fn main_loop(&mut self) {
@@ -733,6 +817,16 @@ impl App {
                 }
             }
             Tick::TrayClick => self.tray_click = None,
+            Tick::LockClick => {
+                if let Some((monitor, _)) = self.lock_click.take() {
+                    if self.panel() == Some(&What::Widget(Island::DynamicLock)) {
+                        self.close(true);
+                    } else {
+                        self.open(What::Widget(Island::DynamicLock), Some(monitor), None);
+                    }
+                }
+            }
+            Tick::Lock => self.lock_tick(),
             Tick::TrayMenu => self.tray_foreground(true),
         }
     }
@@ -789,6 +883,15 @@ impl App {
             Ev::Visible(on) => {
                 self.screen_time();
                 self.visible = on;
+                if on {
+                    self.st.lock.on_unlock();
+                    if self.st.phone.state == os::phone::State::Present {
+                        self.st.lock.observe(true, Instant::now());
+                    }
+                } else {
+                    self.st.lock.on_locked();
+                }
+                self.after_lock();
                 self.dirty |= topic::CLOCK;
             }
             Ev::Power => self.power(),
@@ -1132,6 +1235,24 @@ impl App {
                     self.dirty |= topic::HUB;
                 }
                 st.seed_device_drafts(panel_monitor);
+            }
+            Msg::Phone(s) => {
+                // A look at a phone that was chosen a moment ago may still be on its way.
+                if s.device == self.phone_target {
+                    let now = Instant::now();
+                    match &s.state {
+                        os::phone::State::Present => self.st.lock.observe(true, now),
+                        os::phone::State::Absent => self.st.lock.observe(false, now),
+                        os::phone::State::NoDevice | os::phone::State::RadioOff | os::phone::State::Unavailable(_) => self.st.lock.unavailable(),
+                    }
+                    self.st.phone = s;
+                    self.after_lock();
+                }
+            }
+            Msg::PhoneDevices(v) => {
+                self.st.phone_devices = v;
+                self.st.phone_scanned = true;
+                self.dirty |= topic::LOCK;
             }
             Msg::Limits(accounts, found) => {
                 if st.accounts != accounts || st.found != found {
@@ -1698,6 +1819,7 @@ impl App {
         if fresh || was {
             self.prepare(&what);
         }
+        self.sync_phone();
         self.dirty |= topic::VIEW;
         if what != What::Switcher && !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
@@ -1716,6 +1838,7 @@ impl App {
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
+        self.sync_phone();
         self.dirty |= topic::VIEW;
     }
     /// Have ready what a panel is going to show.
@@ -1793,6 +1916,10 @@ impl App {
                     jobs::battery_hub(&self.link, false);
                     self.after(Tick::BatteryHub, 5000);
                 }
+                if matches!(w, What::Settings(Page::DynamicLock)) {
+                    self.st.phone_scanned = false;
+                    jobs::phone_devices(&self.link);
+                }
             }
             _ => {}
         }
@@ -1811,6 +1938,7 @@ impl App {
         self.commit_field();
         self.set_field(None);
         self.forget_password();
+        self.sync_phone();
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
         }
@@ -2292,6 +2420,9 @@ impl App {
         let hub_on_bar = now.bar.order.contains(&Island::Battery) || keys.iter().any(|k| now.bar_for(k).order.contains(&Island::Battery));
         if hub_on_bar && !self.waiting(Tick::BatteryHub) {
             self.after(Tick::BatteryHub, 0);
+        }
+        if was.lock != now.lock {
+            self.sync_phone();
         }
         self.dirty = topic::ALL;
     }

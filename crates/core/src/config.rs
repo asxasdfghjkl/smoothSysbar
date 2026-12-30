@@ -118,6 +118,7 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Battery,
+    DynamicLock,
 }
 
 impl Island {
@@ -136,6 +137,7 @@ impl Island {
         Island::ScreenTime,
         Island::Wallpaper,
         Island::Battery,
+        Island::DynamicLock,
     ];
     /// Kept in the layout while present: tight space drops the widgets before these.
     pub fn fixed(self) -> bool {
@@ -179,6 +181,7 @@ pub struct Config {
     pub ai: Ai,
     pub battery: BatteryCfg,
     pub profiles: Profiles,
+    pub lock: LockCfg,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -454,6 +457,27 @@ pub struct BatteryCfg {
     pub icons: BTreeMap<String, String>,
 }
 
+/// Dynamic lock: lock the computer when the paired phone's Bluetooth signal goes away.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LockCfg {
+    pub enabled: bool,
+    /// Windows device id of the paired phone; empty until one is chosen.
+    pub device: String,
+    /// Name of the phone as shown in the interface.
+    pub name: String,
+    /// Seconds without the phone before locking.
+    pub absent_secs: u32,
+    /// Require the computer to be idle this many seconds before locking; 0 turns this off.
+    pub idle_secs: u32,
+}
+
+impl Default for LockCfg {
+    fn default() -> Self {
+        Self { enabled: false, device: String::new(), name: String::new(), absent_secs: 45, idle_secs: 30 }
+    }
+}
+
 /// A named snapshot of every per-screen setting: the bar, panels and islands.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -711,6 +735,7 @@ impl Config {
             ai: section(&t, "ai"),
             battery: section(&t, "battery"),
             profiles: section(&t, "profiles"),
+            lock: section(&t, "lock"),
         };
         // Older files had one flat [cpu] set of switches; each view now has its own.
         if let Some(raw) = t.get("cpu").and_then(|v| v.as_table()) {
@@ -823,6 +848,12 @@ impl Config {
             self.look.accent.clear();
         }
         repair_alerts(&mut self.alerts);
+        self.lock.absent_secs = self.lock.absent_secs.clamp(5, 600);
+        self.lock.idle_secs = self.lock.idle_secs.min(600);
+        if self.lock.device.trim().is_empty() {
+            self.lock.device.clear();
+            self.lock.name.clear();
+        }
         let Profiles { items, screens } = &mut self.profiles;
         items.retain(|name, _| !name.trim().is_empty());
         screens.retain(|_, name| items.contains_key(name));
@@ -1272,5 +1303,16 @@ edge = "bottom"
         assert_eq!(back.alerts.filters, [NotifyFilter { app: "Discord".into(), title: String::new(), body: "sale|promo".into() }]);
         let c = Config::parse("[alerts]\nfilters = [{ app = \" \", title = \"\", body = \"\" }, { title = \" weekly \" }]\n");
         assert_eq!(c.alerts.filters, [NotifyFilter { app: String::new(), title: "weekly".into(), body: String::new() }]);
+    }
+    #[test]
+    fn dynamic_lock_settings_round_trip_and_repair() {
+        let c = Config::parse("[lock]\nenabled = true\ndevice = 'phone-id'\nname = 'Phone'\nabsent_secs = 1\nidle_secs = 900\n");
+        assert!(c.lock.enabled);
+        assert_eq!((c.lock.device.as_str(), c.lock.name.as_str()), ("phone-id", "Phone"));
+        assert_eq!((c.lock.absent_secs, c.lock.idle_secs), (5, 600));
+        let back = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(back.lock, c.lock);
+        let c = Config::parse("[lock]\ndevice = \"  \"\nname = \"Phone\"\n");
+        assert!(c.lock.device.is_empty() && c.lock.name.is_empty());
     }
 }

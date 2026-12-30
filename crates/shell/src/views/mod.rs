@@ -45,6 +45,7 @@ pub mod topic {
     pub const UPDATE: u32 = 1 << 23;
     pub const HUB: u32 = 1 << 24;
     pub const PLAYERS: u32 = 1 << 25;
+    pub const LOCK: u32 = 1 << 26;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -90,6 +91,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Island(I::Battery) | What::Widget(I::Battery) => HUB | ICONS | CLOCK,
+        What::Island(I::DynamicLock) | What::Widget(I::DynamicLock) => LOCK | ICONS,
         What::Widget(_) => VIEW,
         What::Home => MEDIA | NOTES | ICONS | LISTS | EDIT | VIEW | UPDATE,
         What::Time => CLOCK | TIMER | AGENDA | LISTS | EDIT | VIEW | UPDATE,
@@ -105,7 +107,7 @@ pub fn topics(w: &What) -> u32 {
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW | EDIT | ICONS,
         What::Tip(_) => 0,
-        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | HUB,
+        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | HUB | LOCK,
     }
 }
 

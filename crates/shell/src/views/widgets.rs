@@ -6,11 +6,14 @@ use smooth_core::battery::Device as HubDevice;
 use smooth_core::config::{Count, Island, Number, Seat};
 use smooth_core::date::{minutes, span, Date, DAY};
 use smooth_core::i18n::{capital, plural, tr, weekday, weekday_short};
+use smooth_core::lock::Phase as LockPhase;
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
+use smooth_platform as os;
 use smooth_platform::media::{Button, Cmd, Player};
 use smooth_platform::wins::Win;
 use std::rc::Rc;
+use std::time::Instant;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
@@ -55,6 +58,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
                 };
                 (404.0, h.min(max).min(620.0))
             }
+            Island::DynamicLock => (404.0, 288.0f32.min(max)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
@@ -233,6 +237,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Battery => battery(ui, a),
+        Island::DynamicLock => dynamic_lock(ui, a),
         Island::Tray => {
             let bar = st.displays.iter().find(|d| d.id == ui.ctx.monitor).map_or(&st.cfg.bar, |d| st.cfg.bar_for(&d.key));
             let icons = unpinned_tray(st, bar);
@@ -835,6 +840,152 @@ fn connection_name(c: &str) -> &'static str {
         "wireless24" => "2.4G",
         "bluetooth" => "Bluetooth",
         _ => "",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockView {
+    Disabled,
+    NoDevice,
+    RadioOff,
+    Error,
+    Paused,
+    Searching,
+    Present,
+    Lost,
+}
+
+/// What the dynamic lock is doing, combining the phone radio, settings and session state.
+pub fn lock_view(st: &State, now: Instant) -> LockView {
+    if !st.cfg.lock.enabled {
+        return LockView::Disabled;
+    }
+    if st.cfg.lock.device.is_empty() {
+        return LockView::NoDevice;
+    }
+    match &st.phone.state {
+        os::phone::State::NoDevice => LockView::NoDevice,
+        os::phone::State::RadioOff => LockView::RadioOff,
+        os::phone::State::Unavailable(_) => LockView::Error,
+        os::phone::State::Present | os::phone::State::Absent => match st.lock.phase(now) {
+            LockPhase::Disabled => LockView::Disabled,
+            LockPhase::Paused => LockView::Paused,
+            LockPhase::Searching => LockView::Searching,
+            LockPhase::Present => LockView::Present,
+            LockPhase::Lost => LockView::Lost,
+        },
+    }
+}
+
+/// Whether the phone radio last saw the phone; `None` when it could not tell.
+pub fn lock_signal(st: &State) -> Option<bool> {
+    match &st.phone.state {
+        os::phone::State::Present => Some(true),
+        os::phone::State::Absent => Some(false),
+        _ => None,
+    }
+}
+
+fn dynamic_lock(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let now = Instant::now();
+    let view = lock_view(st, now);
+    let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
+    title(ui, &mut a, tr("Dynamic lock"), "");
+    ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::DynamicLock)));
+    a.cut_top(4.0);
+    let on = st.cfg.lock.enabled;
+    let paused = st.lock.paused_remaining(now).map(|d| d.as_secs() as i64);
+    let remaining = st.lock.remaining(now, st.cfg.lock.absent_secs);
+    let signal = lock_signal(st);
+    let (state_text, state_col) = match view {
+        LockView::Disabled => (tr("Off"), c.dim),
+        LockView::NoDevice => (tr("Not set"), c.dim),
+        LockView::RadioOff => (tr("Bluetooth off"), c.warn),
+        LockView::Error => (tr("Unavailable"), c.warn),
+        LockView::Paused => (tr("Paused"), c.warn),
+        LockView::Searching => (tr("Searching"), c.dim),
+        LockView::Present => (tr("Connected"), c.good),
+        LockView::Lost => (tr("No signal"), c.warn),
+    };
+    let name = if st.cfg.lock.name.is_empty() { tr("No phone chosen") } else { st.cfg.lock.name.as_str() };
+    let r = a.cut_top(96.0);
+    ui.card(r);
+    let mut q = r.inset(14.0, 10.0);
+    let mut top = q.cut_top(22.0);
+    let w = ui.p.measure(state_text, 12.5, 600) + 4.0;
+    ui.right(state_text, top.cut_right(w), 12.5, 600, state_col);
+    let icon = top.cut_left(22.0);
+    ui.p.icon(
+        g::PHONE,
+        icon,
+        16.0,
+        match signal {
+            Some(true) => c.good,
+            Some(false) => c.warn,
+            None => c.dim,
+        },
+    );
+    top.cut_left(8.0);
+    ui.text(name, top, 13.5, 600, c.text);
+    q.cut_top(4.0);
+    let detail = match view {
+        LockView::Disabled => tr("Dynamic lock is off").to_string(),
+        LockView::NoDevice => tr("Choose your phone in settings").to_string(),
+        LockView::RadioOff => tr("Bluetooth is off or unavailable").to_string(),
+        LockView::Error => tr("Could not check the phone").to_string(),
+        LockView::Paused => paused.map_or_else(|| tr("Paused").to_string(), |s| format!("{} {}", tr("Locking resumes in"), smooth_core::date::span(s))),
+        LockView::Searching => tr("Waiting to see the phone before arming").to_string(),
+        LockView::Present => tr("Phone is nearby").to_string(),
+        LockView::Lost => match remaining {
+            Some(d) if !d.is_zero() => format!("{} {}", tr("Locking in"), smooth_core::date::span(d.as_secs().max(1) as i64)),
+            _ => tr("Waiting for the computer to be idle").to_string(),
+        },
+    };
+    ui.text(&detail, q.cut_top(18.0), 12.0, 400, c.dim);
+    let note = match view {
+        LockView::Disabled => tr("Double-click the island to turn it on").to_string(),
+        LockView::Paused => match signal {
+            Some(true) => tr("Phone is nearby").to_string(),
+            Some(false) => tr("No signal from the phone").to_string(),
+            None => String::new(),
+        },
+        LockView::Lost | LockView::Present | LockView::Searching => match st.lock.last_seen_age(now) {
+            Some(age) => format!("{} {}", tr("Last seen"), smooth_core::date::span(age.as_secs().max(1) as i64)),
+            None if signal == Some(false) => tr("No signal from the phone").to_string(),
+            None => String::new(),
+        },
+        LockView::RadioOff | LockView::NoDevice | LockView::Error => match &st.phone.state {
+            os::phone::State::Unavailable(e) => e.clone(),
+            _ => String::new(),
+        },
+    };
+    if !note.is_empty() {
+        ui.text(&note, q.cut_top(18.0), 11.5, 400, c.faint);
+    }
+    a.cut_top(10.0);
+    let r = a.cut_top(44.0);
+    ui.card(r);
+    ui.p.icon(g::LOCK, rect(r.x + 14.0, r.y, 20.0, r.h), 15.0, if on { c.accent } else { c.dim });
+    ui.text(tr("Dynamic lock"), rect(r.x + 42.0, r.y, (r.w - 120.0).max(0.0), r.h), 13.5, 600, c.text);
+    ui.toggle(r, 14.0, 16.0, on, tr("Dynamic lock"), Act::LockToggle);
+    a.cut_top(10.0);
+    let mut h = a.cut_top(18.0);
+    if let Some(secs) = paused {
+        let text = format!("{} {}", tr("Paused"), smooth_core::date::span(secs));
+        let w = ui.p.measure(&text, 12.0, 600) + 4.0;
+        ui.right(&text, h.cut_right(w), 12.0, 600, c.warn);
+    }
+    ui.text(tr("Pause for"), h, 12.0, 400, c.dim);
+    a.cut_top(6.0);
+    let cells = a.cut_top(34.0).columns(4, 8.0);
+    for (cell, (label, mins)) in cells.into_iter().zip([(tr("15 min"), 15u32), (tr("1 hour"), 60), (tr("4 hours"), 240), (tr("Resume"), 0)]) {
+        if mins == 0 {
+            let kind = if paused.is_some() { Kind::Primary } else { Kind::Quiet };
+            ui.button(cell, None, label, kind, Act::LockPause(None));
+        } else {
+            ui.button(cell, None, label, Kind::Normal, Act::LockPause(Some(mins)));
+        }
     }
 }
 

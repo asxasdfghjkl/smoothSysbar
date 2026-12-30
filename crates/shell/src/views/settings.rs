@@ -38,6 +38,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Weather => (g::SUN, tr("Weather")),
         Page::Github => (g::CODE, "GitHub"),
         Page::Battery => (g::BATTERY[7], tr("Device battery")),
+        Page::DynamicLock => (g::LOCK, tr("Dynamic lock")),
         Page::Tray => (g::APPS, tr("System tray")),
         Page::Apps => (g::APPS, tr("Apps")),
     }
@@ -370,6 +371,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::Battery => tr("Device battery"),
+        Island::DynamicLock => tr("Dynamic lock"),
     }
 }
 
@@ -867,6 +869,38 @@ fn rows(l: &mut List, p: Page) {
                 l.section(tr("System tray"));
                 l.switch(tr("Show icons in quick settings"), tr("Shows background tray icons in the quick settings panel"), bar.quick_tray, bar_act(&screen, |b| b.quick_tray ^= true));
             }
+        }
+        Page::DynamicLock => {
+            let lock = &cfg.lock;
+            l.section(tr("Dynamic lock"));
+            l.switch(tr("Dynamic lock"), tr("Lock the computer when the phone leaves"), lock.enabled, Act::LockToggle);
+            l.note(tr("One click on the island opens its panel; double-click toggles the lock. The phone is watched with Bluetooth while the island is on the bar or the lock is enabled."));
+            l.section(tr("Phone"));
+            if st.phone_devices.is_empty() {
+                l.note(if st.phone_scanned { tr("No paired Bluetooth devices found") } else { tr("Looking for paired Bluetooth devices…") });
+            } else {
+                for d in &st.phone_devices {
+                    let on = lock.device == d.id;
+                    let sub = if d.connected { tr("Connected") } else { tr("Paired") };
+                    l.switch(&d.name, sub, on, Act::LockDevice(d.id.clone(), d.name.clone()));
+                }
+            }
+            l.button(tr("Paired Bluetooth devices"), tr("The phone is the Bluetooth key; no phone app is needed"), tr("Scan again"), Act::LockDevices);
+            if lock.device.is_empty() {
+                l.note(tr("Choose the phone to watch above."));
+            }
+            l.section(tr("Timing"));
+            l.pick(
+                tr("Lock after losing signal"),
+                tr("Seconds without the phone before the computer locks"),
+                picks!(cfg.lock.absent_secs, lock.absent_secs; "15 s" => 15u32, "30 s" => 30, "45 s" => 45, "60 s" => 60, "90 s" => 90, "120 s" => 120),
+            );
+            l.pick(
+                tr("Only when idle"),
+                tr("Wait until the keyboard and mouse have been quiet this long; Off locks even while in use"),
+                picks!(cfg.lock.idle_secs, lock.idle_secs; tr("Off") => 0u32, "15 s" => 15, "30 s" => 30, "60 s" => 60),
+            );
+            l.note(tr("A phone that has not been seen since startup, enabling or unlocking will not lock the computer. Bluetooth being off on this computer also never locks it."));
         }
         Page::Battery => {
             let battery = cfg.battery_for(&screen);
