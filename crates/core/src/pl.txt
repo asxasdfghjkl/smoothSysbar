@@ -333,6 +333,7 @@ Compact two lines = Kompaktowe dwie linie
 Compact disk island = Kompaktowa wyspa dysku
 Compact network island = Kompaktowa wyspa sieci
 Smaller text in two lines; charts half as wide = Mniejszy tekst w dwóch liniach; wykresy o połowę węższe
+Smaller text in two rows when several devices are shown = Mniejszy tekst w dwóch rzędach, gdy pokazano kilka urządzeń
 Number = Liczba
 Chart = Wykres
 Number+chart = Liczba+wykres

@@ -6,7 +6,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Bar, Count, Detail, Home, Island, MeterShow, Number};
+use smooth_core::config::{Ai, Bar, BatteryCfg, Count, Detail, Home, Island, MeterShow, Number};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
@@ -238,6 +238,79 @@ fn two_rows(f: &mut Flow, items: &[Item], gap: f32, spark_gap: f32) {
                     draw_spark(ui.p, rect(cx, r.y + cy, cw, 13.0), ui.st, kind, col);
                 }
                 x += iw + gap;
+            }
+        }
+    });
+}
+/// Device battery items in compact mode: several devices split evenly over two parallel rows
+/// of smaller text, each flowing left to right.
+fn battery_compact(f: &mut Flow, devices: &[&smooth_core::battery::Device], battery: &BatteryCfg, st: &State, monitor: isize) {
+    let c = f.c;
+    const ICON: f32 = 17.0;
+    const GAP: f32 = 10.0;
+    let run_w = |sh: &Shared, s: &str, size: f32, weight: u16| sh.measure(s, size, weight, None).0.ceil() + 1.0;
+    let item_w = |sh: &Shared, d: &smooth_core::battery::Device| {
+        let name = crate::views::widgets::hub_name(st, monitor, d);
+        let mut w = ICON;
+        if !battery.hide_names && !name.is_empty() {
+            w += 4.0 + run_w(sh, name, 11.5, 600);
+            if !d.config.is_empty() {
+                w += 3.0 + run_w(sh, "·", 10.5, 400) + 3.0 + run_w(sh, &d.config, 10.5, 400);
+            }
+        }
+        if d.charging {
+            w += 2.0 + 9.0;
+        }
+        let pct = format!("{}%", d.reading().unwrap_or(0));
+        w += 4.0 + run_w(sh, &pct, 11.5, 600).max(run_w(sh, "100%", 11.5, 600));
+        w
+    };
+    let split = devices.len().div_ceil(2);
+    let rows = [&devices[..split], &devices[split..]];
+    let widths: Vec<Vec<f32>> = rows.iter().map(|row| row.iter().map(|d| item_w(f.sh, d)).collect()).collect();
+    let row_w = |ws: &[f32]| ws.iter().sum::<f32>() + GAP * ws.len().saturating_sub(1) as f32;
+    let w = row_w(&widths[0]).max(row_w(&widths[1]));
+    f.add(w, |ui, r| {
+        for (ri, row) in rows.iter().enumerate() {
+            let y = r.y + if ri == 0 { 2.0 } else { 21.0 };
+            let mut x = r.x;
+            for (d, iw) in row.iter().zip(&widths[ri]) {
+                let level = d.reading();
+                let low = d.low();
+                let col = if low { c.bad } else { c.text };
+                let sh = ui.p.shared();
+                let choice = battery.icons.get(&d.id).map(|s| s.as_str()).filter(|s| !s.is_empty());
+                match choice.filter(|s| s.contains(":\\")) {
+                    Some(path) => ui.picture(&IconRef::File(path.to_string()), rect(x, y, ICON, 17.0).center(15.0, 15.0)),
+                    None => ui.p.icon(crate::views::widgets::hub_icon_glyph(&d.kind, choice), rect(x, y, ICON, 17.0), 13.0, if low { c.bad } else { c.dim }),
+                }
+                let mut rx = x + ICON;
+                let name = crate::views::widgets::hub_name(ui.st, monitor, d);
+                if !battery.hide_names && !name.is_empty() {
+                    rx += 4.0;
+                    let nw = run_w(sh, name, 11.5, 600);
+                    ui.text(name, rect(rx, y, nw, 17.0), 11.5, 600, col);
+                    rx += nw;
+                    if !d.config.is_empty() {
+                        rx += 3.0;
+                        let dw = run_w(sh, "·", 10.5, 400);
+                        ui.text("·", rect(rx, y, dw, 17.0), 10.5, 400, c.faint);
+                        rx += dw + 3.0;
+                        let cw = run_w(sh, &d.config, 10.5, 400);
+                        ui.text(&d.config, rect(rx, y, cw, 17.0), 10.5, 400, c.dim);
+                        rx += cw;
+                    }
+                }
+                if d.charging {
+                    rx += 2.0;
+                    bolt(ui.p, rect(rx, y + 2.0, 9.0, 13.0), c.warn);
+                    rx += 9.0;
+                }
+                rx += 4.0;
+                let pct = format!("{}%", level.unwrap_or(0));
+                let pw = run_w(sh, &pct, 11.5, 600).max(run_w(sh, "100%", 11.5, 600));
+                ui.text(&pct, rect(rx, y, pw, 17.0), 11.5, 600, col);
+                x += iw + GAP;
             }
         }
     });
@@ -918,6 +991,10 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             };
             if listed.is_empty() {
                 f.icon(g::BATTERY[10], 17.0, c.faint);
+            } else if battery.compact && listed.len() > 1 {
+                f.gap(2.0);
+                battery_compact(f, &listed, battery, st, monitor);
+                f.gap(2.0);
             } else {
                 for (n, d) in listed.iter().enumerate() {
                     if n > 0 {

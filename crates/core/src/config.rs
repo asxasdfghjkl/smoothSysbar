@@ -636,6 +636,8 @@ pub struct BatteryCfg {
     pub all_on_bar: bool,
     /// Leave device names off the bar, showing only their icon and level.
     pub hide_names: bool,
+    /// Stack several devices over two rows of smaller text; one device keeps its normal look.
+    pub compact: bool,
     /// Battery Hub's executable, for opening it. Empty uses the path Battery Hub saved.
     pub exe: String,
     /// Custom display names by device id; empty or missing uses the name Battery Hub reports.
@@ -1302,6 +1304,7 @@ mod tests {
         c.battery.hidden.push("tsg:2".into());
         c.battery.all_on_bar = true;
         c.battery.hide_names = true;
+        c.battery.compact = true;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

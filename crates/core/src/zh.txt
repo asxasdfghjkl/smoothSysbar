@@ -315,6 +315,7 @@ Compact two lines = 精簡兩行顯示
 Compact disk island = 精簡磁碟島
 Compact network island = 精簡網路島
 Smaller text in two lines; charts half as wide = 以兩行小字顯示，圖表縮小一半
+Smaller text in two rows when several devices are shown = 顯示多台裝置時，以小字分成上下兩排
 Number = 數字
 Chart = 圖表
 Number+chart = 數字+圖表
