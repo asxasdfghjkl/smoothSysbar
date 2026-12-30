@@ -457,6 +457,29 @@ pub enum Pill {
     Idle,
 }
 
+/// Arrange the windows for every screen from its own bar's pins and hidden apps. Returns the
+/// combined list for window counts, and one list for each screen.
+pub fn arrange_tasks(order: &mut Vec<String>, default_pins: &[String], displays: &[(isize, Bar)], taskbar_pins: &[String], pairs: &[(isize, String)]) -> (Vec<Task>, HashMap<isize, Vec<Task>>) {
+    let mut all_pins = default_pins.to_vec();
+    for (_, bar) in displays {
+        for id in bar.pins.as_deref().unwrap_or(taskbar_pins) {
+            if !all_pins.contains(id) {
+                all_pins.push(id.clone());
+            }
+        }
+    }
+    let tasks = smooth_core::tasks::arrange(order, &all_pins, pairs, &[]);
+    let by_screen = displays
+        .iter()
+        .map(|(monitor, bar)| {
+            let pins = bar.pins.as_deref().unwrap_or(taskbar_pins);
+            let mut own = order.clone();
+            (*monitor, smooth_core::tasks::arrange(&mut own, pins, pairs, &bar.hidden_apps))
+        })
+        .collect();
+    (tasks, by_screen)
+}
+
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
@@ -475,6 +498,8 @@ pub struct State {
     pub active: isize,
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
+    /// What each screen's bar shows, from its own pins and hidden apps.
+    pub tasks_by_screen: HashMap<isize, Vec<Task>>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
@@ -606,6 +631,7 @@ impl State {
             attention: Default::default(),
             agents: None,
             tasks: vec![],
+            tasks_by_screen: HashMap::new(),
             order: vec![],
             taskbar_pins: vec![],
             shortcuts: vec![],
@@ -752,8 +778,9 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
-    pub fn pins(&self) -> &[String] {
-        self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
+    /// The pins of one screen's bar, or the taskbar's when it has none of its own.
+    pub fn pins_at(&self, monitor: isize) -> &[String] {
+        self.bar_at(monitor).pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
     /// The bar settings of one screen.
     pub fn bar_at(&self, monitor: isize) -> &Bar {
@@ -825,10 +852,17 @@ impl State {
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
+        let own = self.wins.iter().filter(|w| w.monitor == monitor).map(|w| w.hwnd).collect::<HashSet<_>>();
+        let here = |h| own.contains(&h);
+        if let Some(tasks) = self.tasks_by_screen.get(&monitor) {
+            // A screen's own pins stay on it; those inherited from the taskbar stay on the main one.
+            let pins = monitor == self.main || self.bar_at(monitor).pins.is_some();
+            return if self.own_only(monitor) { smooth_core::tasks::only(tasks, pins, here) } else { tasks.clone() };
+        }
         if !self.own_only(monitor) {
             return self.tasks.clone();
         }
-        smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
+        smooth_core::tasks::only(&self.tasks, monitor == self.main, here)
     }
     /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
     pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
@@ -910,6 +944,42 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn each_screen_follows_its_own_bar_pins_and_hidden_apps() {
+        let look = os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let mut st = State::new(Config::default(), look);
+        st.main = 1;
+        st.displays = vec![Display { id: 1, key: "A".into(), number: 1, primary: true }, Display { id: 2, key: "B".into(), number: 2, primary: false }];
+        let bar = |pins: Option<&[&str]>, hidden: &[&str]| Bar {
+            apps_on: AppsOn::Own,
+            pins: pins.map(|p| p.iter().map(|s| s.to_string()).collect()),
+            hidden_apps: hidden.iter().map(|s| s.to_string()).collect(),
+            ..Bar::default()
+        };
+        st.cfg.profiles.items.insert("A".into(), smooth_core::config::Profile { bar: bar(Some(&["mine"]), &["hid"]), ..Default::default() });
+        st.cfg.profiles.items.insert("B".into(), smooth_core::config::Profile { bar: bar(None, &[]), ..Default::default() });
+        st.cfg.profiles.screens.insert("A".into(), "A".into());
+        st.cfg.profiles.screens.insert("B".into(), "B".into());
+        st.taskbar_pins = vec!["win".into()];
+        for (hwnd, id, monitor) in [(1, "a", 1), (2, "b", 2), (3, "hid", 1)] {
+            st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor });
+        }
+        let pairs = [(1, "a".to_string()), (2, "b".to_string()), (3, "hid".to_string())];
+        let refresh = |st: &mut State| {
+            let displays: Vec<_> = st.displays.iter().map(|d| (d.id, st.cfg.bar_for(&d.key).clone())).collect();
+            let default_pins = st.cfg.bar.pins.clone().unwrap_or_else(|| st.taskbar_pins.clone());
+            let (tasks, by_screen) = arrange_tasks(&mut st.order, &default_pins, &displays, &st.taskbar_pins, &pairs);
+            (st.tasks, st.tasks_by_screen) = (tasks, by_screen);
+        };
+        let shown = |st: &State, m| st.tasks_on(m).iter().map(|t| t.id.clone()).collect::<Vec<_>>().join(" ");
+        refresh(&mut st);
+        assert_eq!(shown(&st, 1), "mine a", "its own pin and window; hidden app gone; other screen's window left out");
+        assert_eq!(shown(&st, 2), "b", "inherited taskbar pins stay on the main screen; its own window stays");
+        st.cfg.profiles.items.get_mut("B").unwrap().bar = bar(Some(&["subpin"]), &[]);
+        refresh(&mut st);
+        assert_eq!(shown(&st, 2), "subpin b", "a screen's own pin stays on it");
+        assert_eq!(shown(&st, 1), "mine a");
+    }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None });

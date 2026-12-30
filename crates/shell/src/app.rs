@@ -1186,8 +1186,19 @@ impl App {
                 st.apps.retain(|a| a.id != id);
                 st.icons.borrow_mut().remove(&id);
                 let start = crate::views::start::pinned(st, &st.cfg.bar).contains(&id);
-                let bar = Some(st.pins().to_vec()).filter(|v| v.contains(&id));
-                if start || bar.is_some() {
+                let unpin = |v: &[String]| v.iter().filter(|p| *p != &id).cloned().collect::<Vec<_>>();
+                let bar = st.cfg.bar.pins.as_ref().filter(|v| v.contains(&id)).map(|v| unpin(v));
+                let bars: Vec<(String, Vec<String>)> = st
+                    .cfg
+                    .profiles
+                    .items
+                    .iter()
+                    .filter_map(|(name, p)| {
+                        let pins = p.bar.pins.as_ref()?;
+                        pins.contains(&id).then(|| (name.clone(), unpin(pins)))
+                    })
+                    .collect();
+                if start || bar.is_some() || !bars.is_empty() {
                     let groups = start.then(|| {
                         let mut groups = crate::views::start::groups(st, &st.cfg.bar);
                         for g in &mut groups {
@@ -1195,13 +1206,17 @@ impl App {
                         }
                         groups
                     });
-                    let bar = bar.map(|v| v.into_iter().filter(|p| *p != id).collect::<Vec<_>>());
                     self.set(|c| {
                         if let Some(groups) = groups {
                             crate::views::start::set_groups(&mut c.start, &groups);
                         }
                         if let Some(bar) = bar {
                             c.bar.pins = Some(bar);
+                        }
+                        for (name, pins) in bars {
+                            if let Some(p) = c.profiles.items.get_mut(&name) {
+                                p.bar.pins = Some(pins);
+                            }
                         }
                     });
                 }
@@ -1563,12 +1578,18 @@ impl App {
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.start.pins.as_deref().map(mend));
+        let bars: Vec<(String, Vec<String>)> = st.cfg.profiles.items.iter().filter_map(|(name, p)| p.bar.pins.as_deref().map(|v| (name.clone(), mend(v)))).collect();
         let groups: Vec<smooth_core::config::StartGroup> = st.cfg.start.groups.iter().map(|g| smooth_core::config::StartGroup { name: g.name.clone(), items: mend(&g.items) }).collect();
         let layout: Vec<String> =
             st.cfg.start.layout.iter().map(|e| if e.starts_with(crate::views::start::GROUP_MARK) { e.clone() } else { mend(std::slice::from_ref(e)).pop().unwrap_or_else(|| e.clone()) }).collect();
         st.taskbar_pins = mend(&st.taskbar_pins);
         self.set(|c| {
             c.bar.pins = bar;
+            for (name, pins) in bars {
+                if let Some(p) = c.profiles.items.get_mut(&name) {
+                    p.bar.pins = Some(pins);
+                }
+            }
             c.start.pins = start;
             c.start.groups = groups;
             c.start.layout = layout;
@@ -1595,25 +1616,26 @@ impl App {
             owner.insert(w.hwnd, id);
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
-        let pins = st.pins().to_vec();
-        if st.cfg.bar.pins.is_none() && self.pins_were != pins {
+        let displays: Vec<(isize, smooth_core::config::Bar)> = st.displays.iter().map(|d| (d.id, st.cfg.bar_for(&d.key).clone())).collect();
+        let default_pins = st.cfg.bar.pins.clone().unwrap_or_else(|| st.taskbar_pins.clone());
+        if st.cfg.bar.pins.is_none() && self.pins_were != default_pins {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
             // of one's own is in the settings.
-            smooth_core::tasks::pins_first(&mut st.order, &pins);
-            self.pins_were.clone_from(&pins);
+            smooth_core::tasks::pins_first(&mut st.order, &default_pins);
+            self.pins_were.clone_from(&default_pins);
         }
-        let tasks = smooth_core::tasks::arrange(&mut st.order, &pins, &pairs, &st.cfg.bar.hidden_apps);
+        let (tasks, tasks_by_screen) = arrange_tasks(&mut st.order, &default_pins, &displays, &st.taskbar_pins, &pairs);
         for id in owner.values() {
             if id.contains(":\\") && !st.apps.iter().any(|a| a.id == *id) && !st.names.contains_key(id) {
                 st.names.insert(id.clone(), util::file_stem(id));
                 jobs::describe(&self.link, id.clone());
             }
         }
-        if tasks != st.tasks || list != st.wins {
+        if tasks != st.tasks || tasks_by_screen != st.tasks_by_screen || list != st.wins {
             self.dirty |= topic::APPS;
         }
         st.attention.retain(|h| owner.contains_key(h));
-        (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        (st.wins, st.owner, st.tasks, st.tasks_by_screen) = (list, owner, tasks, tasks_by_screen);
         self.activated();
         if let Some(p) = &self.passing {
             if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {
