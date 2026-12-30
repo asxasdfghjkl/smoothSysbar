@@ -1093,10 +1093,41 @@ impl App {
                     }
                 }
                 st.gpu_usage.resize_with(s.gpus.len(), Default::default);
-                for (history, gpu) in st.gpu_usage.iter_mut().zip(&s.gpus) {
-                    history.push_back(gpu.usage);
-                    while history.len() > 60 {
-                        history.pop_front();
+                st.gpu_temp.resize_with(s.gpus.len(), Default::default);
+                st.gpu_mem.resize_with(s.gpus.len(), Default::default);
+                st.gpu_power.resize_with(s.gpus.len(), Default::default);
+                for i in 0..s.gpus.len() {
+                    let gpu = &s.gpus[i];
+                    let push = |history: &mut std::collections::VecDeque<f32>, value: f32| {
+                        history.push_back(value);
+                        while history.len() > 60 {
+                            history.pop_front();
+                        }
+                    };
+                    push(&mut st.gpu_usage[i], gpu.usage);
+                    if let Some(t) = gpu.temp {
+                        push(&mut st.gpu_temp[i], t);
+                    }
+                    if gpu.memory_total > 0 {
+                        push(&mut st.gpu_mem[i], gpu.memory_used as f32 / gpu.memory_total as f32);
+                    }
+                    if let Some(p) = gpu.power {
+                        push(&mut st.gpu_power[i], p);
+                    }
+                }
+                st.disk_free.resize_with(s.disks.len(), Default::default);
+                st.disk_busy.resize_with(s.disks.len(), Default::default);
+                for i in 0..s.disks.len() {
+                    let disk = &s.disks[i];
+                    if disk.total > 0 {
+                        st.disk_free[i].push_back(disk.free as f32 / disk.total as f32);
+                        while st.disk_free[i].len() > 60 {
+                            st.disk_free[i].pop_front();
+                        }
+                    }
+                    st.disk_busy[i].push_back(disk.busy);
+                    while st.disk_busy[i].len() > 60 {
+                        st.disk_busy[i].pop_front();
                     }
                 }
                 if s.mem_total > 0 {

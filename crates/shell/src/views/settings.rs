@@ -34,6 +34,8 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Cpu => (g::CPU, tr("Processor")),
         Page::Gpu => (g::PICTURE, tr("Graphics")),
         Page::Memory => (g::MEMORY, tr("Memory")),
+        Page::Disk => (g::DISK, tr("Disks")),
+        Page::Network => (g::NETWORK, tr("Network")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Weather => (g::SUN, tr("Weather")),
         Page::Github => (g::CODE, "GitHub"),
@@ -46,7 +48,7 @@ fn page(p: Page) -> (char, &'static str) {
 
 /// Settings pages whose rows are split between the island and its panel.
 pub fn has_tabs(p: Page) -> bool {
-    matches!(p, Page::Home | Page::Cpu | Page::Gpu | Page::Memory | Page::Ai | Page::Battery | Page::Tray | Page::Apps)
+    matches!(p, Page::Home | Page::Cpu | Page::Gpu | Page::Memory | Page::Disk | Page::Network | Page::Ai | Page::Battery | Page::Tray | Page::Apps)
 }
 
 pub fn draw(ui: &mut Ui, p: Page) {
@@ -186,7 +188,8 @@ impl List<'_, '_, '_> {
     }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
         let w = items.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
-        let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
+        let share = if items.len() > 3 { 0.8 } else { 0.62 };
+        let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * share);
         let Some(q) = self.row(title, sub, w) else { return };
         let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
         let v: Vec<_> = items.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect();
@@ -314,6 +317,8 @@ section_act!(search_act, search_for_mut, SearchCfg);
 section_act!(cpu_act, cpu_for_mut, CpuCfg);
 section_act!(gpu_act, gpu_for_mut, GpuCfg);
 section_act!(memory_act, memory_for_mut, MemoryCfg);
+section_act!(disk_act, disk_for_mut, DiskCfg);
+section_act!(network_act, network_for_mut, NetworkCfg);
 section_act!(alerts_act, alerts_for_mut, Alerts);
 section_act!(ai_act, ai_for_mut, Ai);
 section_act!(battery_act, battery_for_mut, BatteryCfg);
@@ -322,6 +327,18 @@ macro_rules! picks_sec {
     ($key:expr, $cur:expr, $get:ident, $b:ident; $($label:expr => $val:expr),+ $(,)?) => {
         &[$(($label, $cur == $val, { let k = $key.clone(); Rc::new(move |c: &mut Config| c.$get(&k).$b = $val) as Change }),)+]
     };
+}
+
+type MeterSetter = Rc<dyn Fn(&mut Config, &str, MeterShow)>;
+/// The four ways one resource value can be shown.
+fn meter_picks(screen: &str, cur: MeterShow, set: impl Fn(&mut Config, &str, MeterShow) + 'static) -> Vec<(&'static str, bool, Change)> {
+    let set: MeterSetter = Rc::new(set);
+    let pick = |label: &'static str, value: MeterShow| {
+        let k = screen.to_string();
+        let f = set.clone();
+        (label, cur == value, Rc::new(move |c: &mut Config| f(c, &k, value)) as Change)
+    };
+    vec![pick(tr("Off"), MeterShow::Off), pick(tr("Number"), MeterShow::Number), pick(tr("Chart"), MeterShow::Chart), pick(tr("Number+chart"), MeterShow::Both)]
 }
 
 fn screen_badge(number: usize, name: &str) -> String {
@@ -475,13 +492,6 @@ fn rows(l: &mut List, p: Page) {
                 let act = bar_act(&screen, move |b| if on { b.order.retain(|x| *x != i) } else { b.order.push(i) });
                 l.island(i, on, act, page, on);
             }
-            if bar.order.contains(&Island::Disk) {
-                l.pick(tr("On the disk island"), "", picks_bar!(screen, bar.disk, disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
-                l.switch(tr("Compact disk island"), tr("Smaller text in two lines; charts half as wide"), bar.disk_compact, bar_act(&screen, |b| b.disk_compact ^= true));
-            }
-            if bar.order.contains(&Island::Network) {
-                l.switch(tr("Compact network island"), tr("Smaller text in two lines; charts half as wide"), bar.network_compact, bar_act(&screen, |b| b.network_compact ^= true));
-            }
             l.section(tr("Per-screen profiles"));
             l.button(tr("Per-screen profiles"), tr("Each screen can use the current settings or a saved profile's settings."), tr("Profiles"), Act::Open(What::Settings(Page::Profiles)));
         }
@@ -631,19 +641,15 @@ fn rows(l: &mut List, p: Page) {
             let cpu = cfg.cpu_for(&screen);
             if island {
                 l.switch(tr("Compact two lines"), tr("Smaller text in two lines; charts half as wide"), cpu.island.compact, cpu_act(&screen, |c| c.island.compact ^= true));
-                l.switch(tr("Show usage chart"), "", cpu.island.usage_chart, cpu_act(&screen, |c| c.island.usage_chart ^= true));
-                l.switch(tr("Show temperature"), "", cpu.island.temp, cpu_act(&screen, |c| c.island.temp ^= true));
-                l.switch(tr("Show temperature chart"), "", cpu.island.temp_chart, cpu_act(&screen, |c| c.island.temp_chart ^= true));
-                l.switch(tr("Show power"), "", cpu.island.power, cpu_act(&screen, |c| c.island.power ^= true));
-                l.switch(tr("Show power chart"), "", cpu.island.power_chart, cpu_act(&screen, |c| c.island.power_chart ^= true));
+                l.pick(tr("Usage"), "", &meter_picks(&screen, cpu.island.usage, |c, k, v| c.cpu_for_mut(k).island.usage = v));
+                l.pick(tr("Temperature"), "", &meter_picks(&screen, cpu.island.temp, |c, k, v| c.cpu_for_mut(k).island.temp = v));
+                l.pick(tr("Power draw"), "", &meter_picks(&screen, cpu.island.power, |c, k, v| c.cpu_for_mut(k).island.power = v));
                 l.note(tr("Temperature and power appear when Windows exposes the sensors."));
             }
             if panel {
-                l.switch(tr("Show usage chart"), "", cpu.panel.usage_chart, cpu_act(&screen, |c| c.panel.usage_chart ^= true));
-                l.switch(tr("Show temperature"), "", cpu.panel.temp, cpu_act(&screen, |c| c.panel.temp ^= true));
-                l.switch(tr("Show temperature chart"), "", cpu.panel.temp_chart, cpu_act(&screen, |c| c.panel.temp_chart ^= true));
-                l.switch(tr("Show power"), "", cpu.panel.power, cpu_act(&screen, |c| c.panel.power ^= true));
-                l.switch(tr("Show power chart"), "", cpu.panel.power_chart, cpu_act(&screen, |c| c.panel.power_chart ^= true));
+                l.pick(tr("Usage"), "", &meter_picks(&screen, cpu.panel.usage, |c, k, v| c.cpu_for_mut(k).panel.usage = v));
+                l.pick(tr("Temperature"), "", &meter_picks(&screen, cpu.panel.temp, |c, k, v| c.cpu_for_mut(k).panel.temp = v));
+                l.pick(tr("Power draw"), "", &meter_picks(&screen, cpu.panel.power, |c, k, v| c.cpu_for_mut(k).panel.power = v));
                 l.note(tr("Temperature and power appear when Windows exposes the sensors."));
             }
         }
@@ -652,9 +658,9 @@ fn rows(l: &mut List, p: Page) {
             let gpu = cfg.gpu_for(&screen);
             if island {
                 l.switch(tr("Compact two lines"), tr("Smaller text in two lines; charts half as wide"), gpu.island.compact, gpu_act(&screen, |g| g.island.compact ^= true));
-                l.switch(tr("Show usage chart"), "", gpu.island.usage_chart, gpu_act(&screen, |g| g.island.usage_chart ^= true));
-                l.switch(tr("Show temperature"), "", gpu.island.temp, gpu_act(&screen, |g| g.island.temp ^= true));
-                l.switch(tr("Show memory"), "", gpu.island.memory, gpu_act(&screen, |g| g.island.memory ^= true));
+                l.pick(tr("Usage"), "", &meter_picks(&screen, gpu.island.usage, |c, k, v| c.gpu_for_mut(k).island.usage = v));
+                l.pick(tr("Temperature"), "", &meter_picks(&screen, gpu.island.temp, |c, k, v| c.gpu_for_mut(k).island.temp = v));
+                l.pick(tr("Memory"), "", &meter_picks(&screen, gpu.island.memory, |c, k, v| c.gpu_for_mut(k).island.memory = v));
                 l.pick(
                     tr("VRAM"),
                     "",
@@ -673,13 +679,13 @@ fn rows(l: &mut List, p: Page) {
                         }),
                     ],
                 );
-                l.switch(tr("Show power"), "", gpu.island.power, gpu_act(&screen, |g| g.island.power ^= true));
+                l.pick(tr("Power draw"), "", &meter_picks(&screen, gpu.island.power, |c, k, v| c.gpu_for_mut(k).island.power = v));
                 l.note(tr("An NVIDIA GPU with NVML is needed"));
             }
             if panel {
-                l.switch(tr("Show usage chart"), "", gpu.panel.usage_chart, gpu_act(&screen, |g| g.panel.usage_chart ^= true));
-                l.switch(tr("Show temperature"), "", gpu.panel.temp, gpu_act(&screen, |g| g.panel.temp ^= true));
-                l.switch(tr("Show memory"), "", gpu.panel.memory, gpu_act(&screen, |g| g.panel.memory ^= true));
+                l.pick(tr("Usage"), "", &meter_picks(&screen, gpu.panel.usage, |c, k, v| c.gpu_for_mut(k).panel.usage = v));
+                l.pick(tr("Temperature"), "", &meter_picks(&screen, gpu.panel.temp, |c, k, v| c.gpu_for_mut(k).panel.temp = v));
+                l.pick(tr("Memory"), "", &meter_picks(&screen, gpu.panel.memory, |c, k, v| c.gpu_for_mut(k).panel.memory = v));
                 l.pick(
                     tr("VRAM"),
                     "",
@@ -698,7 +704,7 @@ fn rows(l: &mut List, p: Page) {
                         }),
                     ],
                 );
-                l.switch(tr("Show power"), "", gpu.panel.power, gpu_act(&screen, |g| g.panel.power ^= true));
+                l.pick(tr("Power draw"), "", &meter_picks(&screen, gpu.panel.power, |c, k, v| c.gpu_for_mut(k).panel.power = v));
                 l.note(tr("An NVIDIA GPU with NVML is needed"));
             }
         }
@@ -707,17 +713,41 @@ fn rows(l: &mut List, p: Page) {
             let memory = cfg.memory_for(&screen);
             if island {
                 l.switch(tr("Compact two lines"), tr("Smaller text in two lines; charts half as wide"), memory.island.compact, memory_act(&screen, |m| m.island.compact ^= true));
-                l.switch(tr("Show usage chart"), "", memory.island.chart, memory_act(&screen, |m| m.island.chart ^= true));
-                l.switch(tr("Show percentage"), "", memory.island.percent, memory_act(&screen, |m| m.island.percent ^= true));
-                l.switch(tr("Show used memory"), "", memory.island.used, memory_act(&screen, |m| m.island.used ^= true));
-                l.switch(tr("Show total memory"), "", memory.island.total, memory_act(&screen, |m| m.island.total ^= true));
+                l.pick(tr("Percentage"), "", &meter_picks(&screen, memory.island.percent, |c, k, v| c.memory_for_mut(k).island.percent = v));
+                l.pick(tr("Used memory"), "", &meter_picks(&screen, memory.island.used, |c, k, v| c.memory_for_mut(k).island.used = v));
+                l.pick(tr("Total memory"), "", &meter_picks(&screen, memory.island.total, |c, k, v| c.memory_for_mut(k).island.total = v));
             }
             if panel {
-                l.switch(tr("Show usage chart"), "", memory.panel.chart, memory_act(&screen, |m| m.panel.chart ^= true));
-                l.switch(tr("Show percentage"), "", memory.panel.percent, memory_act(&screen, |m| m.panel.percent ^= true));
-                l.switch(tr("Show used memory"), "", memory.panel.used, memory_act(&screen, |m| m.panel.used ^= true));
-                l.switch(tr("Show total memory"), "", memory.panel.total, memory_act(&screen, |m| m.panel.total ^= true));
+                l.pick(tr("Percentage"), "", &meter_picks(&screen, memory.panel.percent, |c, k, v| c.memory_for_mut(k).panel.percent = v));
+                l.pick(tr("Used memory"), "", &meter_picks(&screen, memory.panel.used, |c, k, v| c.memory_for_mut(k).panel.used = v));
+                l.pick(tr("Total memory"), "", &meter_picks(&screen, memory.panel.total, |c, k, v| c.memory_for_mut(k).panel.total = v));
                 l.switch(tr("Show top processes"), "", memory.panel.processes, memory_act(&screen, |m| m.panel.processes ^= true));
+            }
+        }
+        Page::Disk => {
+            l.section(tr("Disks"));
+            let disk = cfg.disk_for(&screen);
+            if island {
+                l.switch(tr("Compact disk island"), tr("Smaller text in two lines; charts half as wide"), disk.island.compact, disk_act(&screen, |d| d.island.compact ^= true));
+                l.pick(tr("Free space"), "", &meter_picks(&screen, disk.island.free, |c, k, v| c.disk_for_mut(k).island.free = v));
+                l.pick(tr("Activity"), "", &meter_picks(&screen, disk.island.active, |c, k, v| c.disk_for_mut(k).island.active = v));
+            }
+            if panel {
+                l.pick(tr("Free space"), "", &meter_picks(&screen, disk.panel.free, |c, k, v| c.disk_for_mut(k).panel.free = v));
+                l.pick(tr("Activity"), "", &meter_picks(&screen, disk.panel.active, |c, k, v| c.disk_for_mut(k).panel.active = v));
+            }
+        }
+        Page::Network => {
+            l.section(tr("Network"));
+            let network = cfg.network_for(&screen);
+            if island {
+                l.switch(tr("Compact network island"), tr("Smaller text in two lines; charts half as wide"), network.island.compact, network_act(&screen, |n| n.island.compact ^= true));
+                l.pick(tr("Download"), "", &meter_picks(&screen, network.island.down, |c, k, v| c.network_for_mut(k).island.down = v));
+                l.pick(tr("Upload"), "", &meter_picks(&screen, network.island.up, |c, k, v| c.network_for_mut(k).island.up = v));
+            }
+            if panel {
+                l.pick(tr("Download"), "", &meter_picks(&screen, network.panel.down, |c, k, v| c.network_for_mut(k).panel.down = v));
+                l.pick(tr("Upload"), "", &meter_picks(&screen, network.panel.up, |c, k, v| c.network_for_mut(k).panel.up = v));
             }
         }
         Page::Keys => {

@@ -653,6 +653,11 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.cpu_power = (0..60).map(|i| 35.0 + 14.0 * (i as f32 * 0.3).sin().abs()).collect();
     st.mem_usage = (0..60).map(|i| 0.72 + 0.1 * (i as f32 * 0.2).sin().abs()).collect();
     st.gpu_usage = vec![(0..60).map(|i| 0.18 + 0.12 * (i as f32 * 0.3).sin().abs()).collect(), (0..60).map(|i| 0.04 + 0.05 * (i as f32 * 0.4).sin().abs()).collect()];
+    st.gpu_temp = vec![(0..60).map(|i| 52.0 + 6.0 * (i as f32 * 0.22).sin().abs()).collect(), (0..60).map(|i| 38.0 + 4.0 * (i as f32 * 0.25).sin().abs()).collect()];
+    st.gpu_mem = vec![(0..60).map(|i| 0.30 + 0.05 * (i as f32 * 0.2).sin().abs()).collect(), (0..60).map(|i| 0.45 + 0.03 * (i as f32 * 0.18).sin().abs()).collect()];
+    st.gpu_power = vec![(0..60).map(|i| 90.0 + 22.0 * (i as f32 * 0.28).sin().abs()).collect(), (0..60).map(|i| 22.0 + 4.0 * (i as f32 * 0.3).cos().abs()).collect()];
+    st.disk_free = vec![(0..60).map(|i| 0.30 + 0.01 * (i as f32 * 0.2).sin()).collect(), (0..60).map(|i| 0.06 + 0.005 * (i as f32 * 0.15).cos()).collect()];
+    st.disk_busy = vec![(0..60).map(|i| 0.18 + 0.12 * (i as f32 * 0.33).sin().abs()).collect(), (0..60).map(|i| 0.03 + 0.03 * (i as f32 * 0.4).cos().abs()).collect()];
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]
         .iter()

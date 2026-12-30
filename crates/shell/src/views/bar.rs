@@ -6,7 +6,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Bar, Count, Detail, DiskShows, Home, Island, Number};
+use smooth_core::config::{Ai, Bar, Count, Detail, Home, Island, MeterShow, Number};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
@@ -61,7 +61,7 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     }
 }
 
-/// A piece of text in a compact island's two-line block.
+/// A piece of text in a resource island.
 struct Run {
     text: String,
     like: String,
@@ -81,40 +81,162 @@ impl Run {
         w.ceil() + 1.0
     }
 }
-const STACK_MAIN: (f32, u16) = (12.5, 600);
-const STACK_SUB: (f32, u16) = (10.5, 400);
-/// Lays out an island's readings as two stacked lines: the main value on top, smaller details
-/// below. With no details the main value takes the whole height.
-fn stacked(f: &mut Flow, top: &[Run], bottom: &[Run]) {
-    let row = |runs: &[Run]| runs.iter().map(|r| r.width(f.sh)).sum::<f32>();
-    let w = row(top).max(row(bottom)).ceil() + 1.0;
+/// Which series a sparkline draws.
+#[derive(Clone, Copy)]
+enum Spark {
+    Cpu,
+    CpuTemp(f32),
+    CpuPower(f32),
+    GpuUsage(usize),
+    GpuTemp(usize, f32),
+    GpuMem(usize, f32),
+    GpuPower(usize, f32),
+    Mem,
+    DiskFree(usize, f32),
+    DiskBusy(usize, f32),
+    NetDown(f32),
+    NetUp(f32),
+}
+/// One resource value as it appears on an island: its number, its sparkline, or both.
+struct Item {
+    runs: Vec<Run>,
+    spark: Option<(Spark, Color, f32)>,
+}
+impl Item {
+    fn width(&self, sh: &Shared, spark_gap: f32) -> f32 {
+        let text: f32 = self.runs.iter().map(|r| r.width(sh)).sum();
+        let gap = if self.spark.is_some() && !self.runs.is_empty() { spark_gap } else { 0.0 };
+        text + gap + self.spark.as_ref().map_or(0.0, |s| s.2)
+    }
+}
+fn spark_w(primary: bool, compact: bool) -> f32 {
+    match (primary, compact) {
+        (true, false) => 52.0,
+        (false, false) => 40.0,
+        (true, true) => 26.0,
+        (false, true) => 20.0,
+    }
+}
+fn last30(mut h: Vec<f32>, fill: f32, copy_first: bool) -> Vec<f32> {
+    if h.is_empty() {
+        h.push(fill);
+    }
+    while h.len() < 30 {
+        h.insert(0, if copy_first { h[0] } else { fill });
+    }
+    h[h.len() - 30..].to_vec()
+}
+fn spark_history(st: &State, kind: Spark) -> Vec<f32> {
+    match kind {
+        Spark::Cpu => last30(st.cpu.iter().copied().collect(), 0.0, false),
+        Spark::CpuTemp(t) => {
+            let h: Vec<f32> = st.cpu_temp.iter().map(|x| (x / 100.0).clamp(0.0, 1.0)).collect();
+            last30(h, (t / 100.0).clamp(0.0, 1.0), true)
+        }
+        Spark::CpuPower(w) => {
+            let peak = st.cpu_power.iter().copied().fold(100.0f32, f32::max) * 1.1;
+            let h: Vec<f32> = st.cpu_power.iter().map(|x| (x / peak).clamp(0.0, 1.0)).collect();
+            last30(h, (w / peak).clamp(0.0, 1.0), true)
+        }
+        Spark::GpuUsage(i) => {
+            let h: Vec<f32> = st.gpu_usage.get(i).map(|q| q.iter().copied().collect()).unwrap_or_default();
+            last30(h, 0.0, false)
+        }
+        Spark::GpuTemp(i, t) => {
+            let h: Vec<f32> = st.gpu_temp.get(i).map(|q| q.iter().map(|x| (x / 100.0).clamp(0.0, 1.0)).collect()).unwrap_or_default();
+            last30(h, (t / 100.0).clamp(0.0, 1.0), true)
+        }
+        Spark::GpuMem(i, f) => {
+            let h: Vec<f32> = st.gpu_mem.get(i).map(|q| q.iter().copied().collect()).unwrap_or_default();
+            last30(h, f.clamp(0.0, 1.0), true)
+        }
+        Spark::GpuPower(i, w) => {
+            let peak = st.gpu_power.get(i).into_iter().flatten().copied().fold(100.0f32, f32::max) * 1.1;
+            let h: Vec<f32> = st.gpu_power.get(i).map(|q| q.iter().map(|x| (x / peak).clamp(0.0, 1.0)).collect()).unwrap_or_default();
+            last30(h, (w / peak).clamp(0.0, 1.0), true)
+        }
+        Spark::Mem => last30(st.mem_usage.iter().copied().collect(), 0.0, false),
+        Spark::DiskFree(i, f) => {
+            let h: Vec<f32> = st.disk_free.get(i).map(|q| q.iter().copied().collect()).unwrap_or_default();
+            last30(h, f.clamp(0.0, 1.0), true)
+        }
+        Spark::DiskBusy(i, f) => {
+            let h: Vec<f32> = st.disk_busy.get(i).map(|q| q.iter().copied().collect()).unwrap_or_default();
+            last30(h, f.clamp(0.0, 1.0), true)
+        }
+        Spark::NetDown(v) => {
+            let peak = st.traffic.iter().flat_map(|t| [t.0, t.1]).fold(64.0 * 1024.0, f32::max);
+            let h: Vec<f32> = st.traffic.iter().map(|t| (t.0 / peak).clamp(0.0, 1.0)).collect();
+            last30(h, (v / peak).clamp(0.0, 1.0), false)
+        }
+        Spark::NetUp(v) => {
+            let peak = st.traffic.iter().flat_map(|t| [t.0, t.1]).fold(64.0 * 1024.0, f32::max);
+            let h: Vec<f32> = st.traffic.iter().map(|t| (t.1 / peak).clamp(0.0, 1.0)).collect();
+            last30(h, (v / peak).clamp(0.0, 1.0), false)
+        }
+    }
+}
+fn draw_spark(p: &smooth_compose::Painter, r: Rect, st: &State, kind: Spark, col: Color) {
+    let h = spark_history(st, kind);
+    p.chart(r, &h[h.len() - 30..], 1.6, col, true);
+}
+/// Inline resource values, one after another in a single row.
+fn row(f: &mut Flow, items: &[Item], gap: f32, spark_gap: f32) {
+    if items.is_empty() {
+        return;
+    }
+    let widths: Vec<f32> = items.iter().map(|i| i.width(f.sh, spark_gap)).collect();
+    let w = widths.iter().sum::<f32>() + gap * (items.len() - 1) as f32;
     f.add(w, |ui, r| {
-        let draw = |ui: &Ui, runs: &[Run], y: f32, h: f32| {
-            let mut x = r.x;
-            for run in runs {
+        let mut x = r.x;
+        for (item, iw) in items.iter().zip(&widths) {
+            let mut rx = x;
+            for run in &item.runs {
                 let rw = run.width(ui.p.shared());
-                ui.text(&run.text, rect(x, r.y + y, rw, h), run.size, run.weight, run.color);
-                x += rw;
+                ui.text(&run.text, rect(rx, r.y, rw, r.h), run.size, run.weight, run.color);
+                rx += rw;
             }
-        };
-        if bottom.is_empty() {
-            draw(ui, top, 0.0, r.h);
-        } else {
-            draw(ui, top, 4.0, 17.0);
-            draw(ui, bottom, 20.0, 16.0);
+            if let Some((kind, col, cw)) = item.spark {
+                let cx = rx + if item.runs.is_empty() { 0.0 } else { spark_gap };
+                draw_spark(ui.p, rect(cx, r.y + 11.0, cw, r.h - 22.0), ui.st, kind, col);
+            }
+            x += iw + gap;
         }
     });
 }
-fn separator(c: Color) -> Run {
-    Run::new(" · ", "", STACK_SUB.0, STACK_SUB.1, c)
-}
-fn spark(f: &mut Flow, w: f32, col: Color, hist: impl FnOnce() -> Vec<f32>) {
-    f.add(w, move |ui, r| {
-        let h = hist();
-        ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, col, true);
+/// Compact resource values: each value is a block of small text and/or a half-width chart,
+/// laid left to right and zigzagged between the upper and lower rows.
+fn zigzag(f: &mut Flow, items: &[Item], gap: f32, spark_gap: f32) {
+    if items.is_empty() {
+        return;
+    }
+    let widths: Vec<f32> = items.iter().map(|i| i.width(f.sh, spark_gap)).collect();
+    let w = widths.iter().sum::<f32>() + gap * (items.len() - 1) as f32;
+    let single = items.len() == 1;
+    f.add(w, |ui, r| {
+        let mut x = r.x;
+        for (index, (item, iw)) in items.iter().zip(&widths).enumerate() {
+            let (ty, cy) = if single {
+                (11.5, 13.5)
+            } else if index % 2 == 0 {
+                (2.0, 4.0)
+            } else {
+                (21.0, 23.0)
+            };
+            let mut rx = x;
+            for run in &item.runs {
+                let rw = run.width(ui.p.shared());
+                ui.text(&run.text, rect(rx, r.y + ty, rw, 17.0), run.size, run.weight, run.color);
+                rx += rw;
+            }
+            if let Some((kind, col, cw)) = item.spark {
+                let cx = rx + if item.runs.is_empty() { 0.0 } else { spark_gap };
+                draw_spark(ui.p, rect(cx, r.y + cy, cw, 13.0), ui.st, kind, col);
+            }
+            x += iw + gap;
+        }
     });
 }
-
 pub fn tray_shown(st: &State, i: usize) -> bool {
     st.tray.get(i).is_some_and(|t| !t.hidden && !t.of_windows() && t.image.is_some())
 }
@@ -164,7 +286,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar(Some(i))));
-        s.detail = detail(st, bar, ctx.monitor, i);
+        s.detail = detail(st, ctx.monitor, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill(home) == Pill::Shot);
         // Without words on it, it says them when pointed at.
         s.tip = (i == Island::Ai && st.ai_at(ctx.monitor).detail == Detail::Rings).then(|| s.detail.clone());
@@ -173,7 +295,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
 }
 
 /// What an island says, in words.
-fn detail(st: &State, bar: &Bar, monitor: isize, i: Island) -> String {
+fn detail(st: &State, monitor: isize, i: Island) -> String {
     let s = &st.stats;
     match i {
         Island::Pill => format!("{}: {}", tr("Notifications"), st.unread()),
@@ -202,10 +324,19 @@ fn detail(st: &State, bar: &Bar, monitor: isize, i: Island) -> String {
                     .join("; ")
             }
         }
-        Island::Disk => s.disks.first().map_or(String::new(), |d| match bar.disk {
-            DiskShows::Free => format!("{}: {} {}", d.letter, bytes(d.free), tr("free")),
-            DiskShows::Activity => format!("{}: {} {}", d.letter, percent(d.busy), tr("active")),
-        }),
+        Island::Disk => {
+            let view = &st.disk_at(monitor).island;
+            s.disks.first().map_or(String::new(), |d| {
+                let mut parts = vec![];
+                if view.free.number() {
+                    parts.push(format!("{}: {} {}", d.letter, bytes(d.free), tr("free")));
+                }
+                if view.active.number() {
+                    parts.push(format!("{}: {} {}", d.letter, percent(d.busy), tr("active")));
+                }
+                parts.join(", ")
+            })
+        }
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
             let ai = st.ai_at(monitor);
@@ -492,329 +623,184 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             let view = &st.memory_at(monitor).island;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             gauge(f, v, g::MEMORY);
-            let amount = match (view.used, view.total) {
-                (true, true) => Some(format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total))),
-                (true, false) => Some(bytes(s.mem_used)),
-                (false, true) => Some(bytes(s.mem_total)),
-                _ => None,
-            };
-            if view.compact {
-                let mut top = vec![];
-                let mut bottom = vec![];
-                if view.percent {
-                    top.push(Run::new(percent(v), "88%", STACK_MAIN.0, STACK_MAIN.1, c.text));
+            let compact = view.compact;
+            let (size, weight) = if compact { (11.5, 600) } else { (13.0, 600) };
+            let mut items: Vec<Item> = vec![];
+            if view.percent != MeterShow::Off {
+                let runs = if view.percent.number() { vec![Run::new(percent(v), "88%", size, weight, c.text)] } else { vec![] };
+                let spark = view.percent.chart().then_some((Spark::Mem, load_color(&c, v), spark_w(true, compact)));
+                items.push(Item { runs, spark });
+            }
+            for (show, text) in [(view.used, bytes(s.mem_used)), (view.total, bytes(s.mem_total))] {
+                if show == MeterShow::Off {
+                    continue;
                 }
-                if let Some(text) = amount {
-                    if view.percent {
-                        bottom.push(Run::new(text, "", STACK_SUB.0, STACK_SUB.1, c.dim));
-                    } else {
-                        top.push(Run::new(text, "", STACK_MAIN.0, STACK_MAIN.1, c.text));
-                    }
-                }
-                if !top.is_empty() || !bottom.is_empty() {
-                    f.gap(8.0);
-                    stacked(f, &top, &bottom);
-                }
-                if view.chart {
-                    f.gap(8.0);
-                    spark(f, 26.0, load_color(&c, v), || {
-                        let mut h: Vec<f32> = st.mem_usage.iter().copied().collect();
-                        while h.len() < 30 {
-                            h.insert(0, 0.0);
-                        }
-                        h
-                    });
-                }
-            } else {
-                if view.percent {
-                    f.gap(8.0);
-                    f.sized(&percent(v), "88%", 13.0, 600, c.text);
-                }
-                if view.chart {
-                    f.gap(8.0);
-                    spark(f, 52.0, load_color(&c, v), || {
-                        let mut h: Vec<f32> = st.mem_usage.iter().copied().collect();
-                        while h.len() < 30 {
-                            h.insert(0, 0.0);
-                        }
-                        h
-                    });
-                }
-                if let Some(text) = amount {
-                    f.gap(6.0);
-                    f.text(&text, 12.5, 400, c.dim);
+                let runs = if show.number() { vec![Run::new(text, "", if compact { 11.5 } else { 12.5 }, if compact { 600 } else { 400 }, c.dim)] } else { vec![] };
+                let spark = show.chart().then_some((Spark::Mem, load_color(&c, v), spark_w(false, compact)));
+                items.push(Item { runs, spark });
+            }
+            if !items.is_empty() {
+                f.gap(8.0);
+                if compact {
+                    zigzag(f, &items, 8.0, 4.0);
+                } else {
+                    row(f, &items, 10.0, 6.0);
                 }
             }
         }
         Island::Cpu => {
             let v = st.stats.cpu;
             let view = &st.cpu_at(monitor).island;
+            let compact = view.compact;
+            let (size, weight) = if compact { (11.5, 600) } else { (13.0, 600) };
+            let mut items: Vec<Item> = vec![];
+            if view.usage != MeterShow::Off {
+                let runs = if view.usage.number() { vec![Run::new(percent(v), "88%", size, weight, c.text)] } else { vec![] };
+                let spark = view.usage.chart().then_some((Spark::Cpu, load_color(&c, v), spark_w(true, compact)));
+                items.push(Item { runs, spark });
+            }
+            if view.temp != MeterShow::Off {
+                if let Some(t) = st.stats.temp {
+                    let col = if t >= 85.0 {
+                        c.bad
+                    } else if t >= 70.0 {
+                        c.warn
+                    } else {
+                        c.text
+                    };
+                    let runs = if view.temp.number() { vec![Run::new(format!("{t:.0}°C"), "88°C", size, weight, col)] } else { vec![] };
+                    let col = if t >= 70.0 { col } else { c.accent };
+                    let spark = view.temp.chart().then_some((Spark::CpuTemp(t), col, spark_w(false, compact)));
+                    items.push(Item { runs, spark });
+                }
+            }
+            if view.power != MeterShow::Off {
+                if let Some(w) = st.stats.power {
+                    let runs = if view.power.number() { vec![Run::new(format!("{w:.0} W"), "188 W", size, weight, c.text)] } else { vec![] };
+                    let spark = view.power.chart().then_some((Spark::CpuPower(w), c.accent, spark_w(false, compact)));
+                    items.push(Item { runs, spark });
+                }
+            }
             f.icon(g::CPU, 15.0, c.dim);
-            f.gap(7.0);
-            if view.compact {
-                let top = [Run::new(percent(v), "88%", STACK_MAIN.0, STACK_MAIN.1, c.text)];
-                let mut sub: Vec<Run> = vec![];
-                if view.temp {
-                    if let Some(t) = st.stats.temp {
-                        let col = if t >= 85.0 {
-                            c.bad
-                        } else if t >= 70.0 {
-                            c.warn
-                        } else {
-                            c.dim
-                        };
-                        sub.push(Run::new(format!("{t:.0}°C"), "88°C", STACK_SUB.0, STACK_SUB.1, col));
-                    }
-                }
-                if view.power {
-                    if let Some(w) = st.stats.power {
-                        if !sub.is_empty() {
-                            sub.push(separator(c.dim));
-                        }
-                        sub.push(Run::new(format!("{w:.0} W"), "188 W", STACK_SUB.0, STACK_SUB.1, c.dim));
-                    }
-                }
-                stacked(f, &top, &sub);
-                if view.usage_chart {
-                    f.gap(6.0);
-                    spark(f, 26.0, load_color(&c, v), || {
-                        let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                        while h.len() < 30 {
-                            h.insert(0, 0.0);
-                        }
-                        h
-                    });
-                }
-                if view.temp && view.temp_chart {
-                    if let Some(t) = st.stats.temp {
-                        let col = if t >= 85.0 {
-                            c.bad
-                        } else if t >= 70.0 {
-                            c.warn
-                        } else {
-                            c.text
-                        };
-                        let col = if t >= 70.0 { col } else { c.accent };
-                        f.gap(4.0);
-                        spark(f, 20.0, col, || {
-                            let mut h: Vec<f32> = st.cpu_temp.iter().map(|x| (x / 100.0).clamp(0.0, 1.0)).collect();
-                            if h.is_empty() {
-                                h.push((t / 100.0).clamp(0.0, 1.0));
-                            }
-                            while h.len() < 30 {
-                                h.insert(0, h[0]);
-                            }
-                            h
-                        });
-                    }
-                }
-                if view.power && view.power_chart {
-                    if let Some(w) = st.stats.power {
-                        f.gap(4.0);
-                        spark(f, 20.0, c.accent, || {
-                            let peak = st.cpu_power.iter().copied().fold(100.0f32, f32::max) * 1.1;
-                            let mut h: Vec<f32> = st.cpu_power.iter().map(|x| (x / peak).clamp(0.0, 1.0)).collect();
-                            if h.is_empty() {
-                                h.push((w / peak).clamp(0.0, 1.0));
-                            }
-                            while h.len() < 30 {
-                                h.insert(0, h[0]);
-                            }
-                            h
-                        });
-                    }
-                }
-            } else {
-                f.sized(&percent(v), "88%", 13.0, 600, c.text);
-                if view.usage_chart {
-                    f.gap(8.0);
-                    spark(f, 52.0, load_color(&c, v), || {
-                        let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                        while h.len() < 30 {
-                            h.insert(0, 0.0);
-                        }
-                        h
-                    });
-                }
-                if view.temp {
-                    if let Some(t) = st.stats.temp {
-                        let col = if t >= 85.0 {
-                            c.bad
-                        } else if t >= 70.0 {
-                            c.warn
-                        } else {
-                            c.text
-                        };
-                        f.gap(10.0);
-                        f.sized(&format!("{t:.0}°C"), "88°C", 13.0, 600, col);
-                        if view.temp_chart {
-                            f.gap(6.0);
-                            let col = if t >= 70.0 { col } else { c.accent };
-                            spark(f, 40.0, col, || {
-                                let mut h: Vec<f32> = st.cpu_temp.iter().map(|x| (x / 100.0).clamp(0.0, 1.0)).collect();
-                                if h.is_empty() {
-                                    h.push((t / 100.0).clamp(0.0, 1.0));
-                                }
-                                while h.len() < 30 {
-                                    h.insert(0, h[0]);
-                                }
-                                h
-                            });
-                        }
-                    }
-                }
-                if view.power {
-                    if let Some(w) = st.stats.power {
-                        f.gap(10.0);
-                        f.sized(&format!("{w:.0} W"), "188 W", 13.0, 600, c.text);
-                        if view.power_chart {
-                            f.gap(6.0);
-                            spark(f, 40.0, c.accent, || {
-                                let peak = st.cpu_power.iter().copied().fold(100.0f32, f32::max) * 1.1;
-                                let mut h: Vec<f32> = st.cpu_power.iter().map(|x| (x / peak).clamp(0.0, 1.0)).collect();
-                                if h.is_empty() {
-                                    h.push((w / peak).clamp(0.0, 1.0));
-                                }
-                                while h.len() < 30 {
-                                    h.insert(0, h[0]);
-                                }
-                                h
-                            });
-                        }
-                    }
+            if !items.is_empty() {
+                f.gap(7.0);
+                if compact {
+                    zigzag(f, &items, 8.0, 4.0);
+                } else {
+                    row(f, &items, 10.0, 6.0);
                 }
             }
         }
         Island::Gpu => {
             let view = &st.gpu_at(monitor).island;
             f.add(17.0, |ui, r| gpu_icon(ui.p, r.center(15.0, 15.0), c.dim));
-            f.gap(7.0);
             let busiest = st.stats.gpus.iter().enumerate().max_by(|a, b| a.1.usage.total_cmp(&b.1.usage).then_with(|| b.0.cmp(&a.0)));
             if let Some((index, g)) = busiest {
-                if view.compact {
-                    let top = [Run::new(percent(g.usage), "88%", STACK_MAIN.0, STACK_MAIN.1, c.text)];
-                    let mut sub: Vec<Run> = vec![];
-                    if view.temp {
-                        if let Some(t) = g.temp {
-                            let col = if t >= 85.0 {
-                                c.bad
-                            } else if t >= 70.0 {
-                                c.warn
-                            } else {
-                                c.dim
-                            };
-                            sub.push(Run::new(format!("{t:.0}°C"), "88°C", STACK_SUB.0, STACK_SUB.1, col));
-                        }
+                let compact = view.compact;
+                let (size, weight) = if compact { (11.5, 600) } else { (13.0, 600) };
+                let mut items: Vec<Item> = vec![];
+                if view.usage != MeterShow::Off {
+                    let runs = if view.usage.number() { vec![Run::new(percent(g.usage), "88%", size, weight, c.text)] } else { vec![] };
+                    let spark = view.usage.chart().then_some((Spark::GpuUsage(index), load_color(&c, g.usage), spark_w(true, compact)));
+                    items.push(Item { runs, spark });
+                }
+                if view.temp != MeterShow::Off {
+                    if let Some(t) = g.temp {
+                        let col = if t >= 85.0 {
+                            c.bad
+                        } else if t >= 70.0 {
+                            c.warn
+                        } else {
+                            c.text
+                        };
+                        let runs = if view.temp.number() { vec![Run::new(format!("{t:.0}°C"), "88°C", size, weight, col)] } else { vec![] };
+                        let col = if t >= 70.0 { col } else { c.accent };
+                        let spark = view.temp.chart().then_some((Spark::GpuTemp(index, t), col, spark_w(false, compact)));
+                        items.push(Item { runs, spark });
                     }
-                    if view.memory && g.memory_total > 0 {
-                        if !sub.is_empty() {
-                            sub.push(separator(c.dim));
-                        }
-                        sub.push(Run::new(vram_text(g, view.vram), "", STACK_SUB.0, STACK_SUB.1, c.dim));
+                }
+                if view.memory != MeterShow::Off && g.memory_total > 0 {
+                    let frac = g.memory_used as f32 / g.memory_total as f32;
+                    let runs = if view.memory.number() { vec![Run::new(vram_text(g, view.vram), "", if compact { 11.5 } else { 12.5 }, if compact { 600 } else { 400 }, c.dim)] } else { vec![] };
+                    let spark = view.memory.chart().then_some((Spark::GpuMem(index, frac), load_color(&c, frac), spark_w(false, compact)));
+                    items.push(Item { runs, spark });
+                }
+                if view.power != MeterShow::Off {
+                    if let Some(w) = g.power {
+                        let runs = if view.power.number() { vec![Run::new(format!("{w:.0} W"), "188 W", size, weight, c.text)] } else { vec![] };
+                        let spark = view.power.chart().then_some((Spark::GpuPower(index, w), c.accent, spark_w(false, compact)));
+                        items.push(Item { runs, spark });
                     }
-                    if view.power {
-                        if let Some(w) = g.power {
-                            if !sub.is_empty() {
-                                sub.push(separator(c.dim));
-                            }
-                            sub.push(Run::new(format!("{w:.0} W"), "188 W", STACK_SUB.0, STACK_SUB.1, c.dim));
-                        }
-                    }
-                    stacked(f, &top, &sub);
-                    if view.usage_chart {
-                        f.gap(6.0);
-                        spark(f, 26.0, load_color(&c, g.usage), || {
-                            let mut h: Vec<f32> = st.gpu_usage.get(index).map(|q| q.iter().copied().collect()).unwrap_or_default();
-                            while h.len() < 30 {
-                                h.insert(0, 0.0);
-                            }
-                            h
-                        });
-                    }
-                } else {
-                    f.sized(&percent(g.usage), "88%", 13.0, 600, c.text);
-                    if view.usage_chart {
-                        f.gap(8.0);
-                        spark(f, 52.0, load_color(&c, g.usage), || {
-                            let mut h: Vec<f32> = st.gpu_usage.get(index).map(|q| q.iter().copied().collect()).unwrap_or_default();
-                            while h.len() < 30 {
-                                h.insert(0, 0.0);
-                            }
-                            h
-                        });
-                    }
-                    if view.temp {
-                        if let Some(t) = g.temp {
-                            let col = if t >= 85.0 {
-                                c.bad
-                            } else if t >= 70.0 {
-                                c.warn
-                            } else {
-                                c.text
-                            };
-                            f.gap(10.0);
-                            f.sized(&format!("{t:.0}°C"), "88°C", 13.0, 600, col);
-                        }
-                    }
-                    if view.memory && g.memory_total > 0 {
-                        f.gap(10.0);
-                        let text = vram_text(g, view.vram);
-                        f.text(&text, 12.5, 400, c.dim);
-                    }
-                    if view.power {
-                        if let Some(w) = g.power {
-                            f.gap(10.0);
-                            f.sized(&format!("{w:.0} W"), "188 W", 13.0, 600, c.text);
-                        }
+                }
+                if !items.is_empty() {
+                    f.gap(7.0);
+                    if compact {
+                        zigzag(f, &items, 8.0, 4.0);
+                    } else {
+                        row(f, &items, 10.0, 6.0);
                     }
                 }
             } else {
+                f.gap(7.0);
                 f.text(tr("No GPU"), 12.5, 400, c.dim);
             }
         }
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
-            match bar.disk {
-                DiskShows::Free => {
-                    let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
-                    gauge(f, v, g::DISK);
-                    if bar.disk_compact {
-                        f.gap(8.0);
-                        stacked(f, &[Run::new(bytes(d.free), "", STACK_MAIN.0, STACK_MAIN.1, c.text)], &[Run::new(tr("free"), "", STACK_SUB.0, STACK_SUB.1, c.dim)]);
-                    } else {
-                        f.gap(8.0);
-                        f.text(&bytes(d.free), 13.0, 600, c.text);
-                        f.gap(5.0);
-                        f.text(tr("free"), 12.5, 400, c.dim);
-                    }
+            let view = &st.disk_at(monitor).island;
+            let compact = view.compact;
+            let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
+            gauge(f, v, g::DISK);
+            let (size, weight) = if compact { (11.5, 600) } else { (13.0, 600) };
+            let mut items: Vec<Item> = vec![];
+            if view.free != MeterShow::Off {
+                let frac = if d.total > 0 { d.free as f32 / d.total as f32 } else { 0.0 };
+                let mut runs = vec![];
+                if view.free.number() {
+                    runs.push(Run::new(bytes(d.free), "", size, weight, c.text));
+                    runs.push(Run::new(" ", "", 12.5, 400, c.dim));
+                    runs.push(Run::new(tr("free"), "", 12.5, 400, c.dim));
                 }
-                DiskShows::Activity => {
-                    gauge(f, d.busy, g::DISK);
-                    if bar.disk_compact {
-                        f.gap(8.0);
-                        stacked(f, &[Run::new(percent(d.busy), "88%", STACK_MAIN.0, STACK_MAIN.1, c.text)], &[Run::new(tr("active"), "", STACK_SUB.0, STACK_SUB.1, c.dim)]);
-                    } else {
-                        f.gap(8.0);
-                        f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
-                    }
+                let spark = view.free.chart().then_some((Spark::DiskFree(0, frac), c.good, spark_w(false, compact)));
+                items.push(Item { runs, spark });
+            }
+            if view.active != MeterShow::Off {
+                let runs = if view.active.number() { vec![Run::new(percent(d.busy), "88%", size, weight, c.text)] } else { vec![] };
+                let spark = view.active.chart().then_some((Spark::DiskBusy(0, d.busy), load_color(&c, d.busy), spark_w(false, compact)));
+                items.push(Item { runs, spark });
+            }
+            if !items.is_empty() {
+                f.gap(8.0);
+                if compact {
+                    zigzag(f, &items, 8.0, 4.0);
+                } else {
+                    row(f, &items, 10.0, 6.0);
                 }
             }
         }
         Island::Network => {
-            if bar.network_compact {
-                let row = |glyph: char, v: f64, size: f32, weight: u16, col: Color| {
-                    vec![Run::new(glyph.to_string(), "", size, weight, c.accent), Run::new(" ", "", size, weight, col), Run::new(speed(v), "88.8 MB/s", size, weight, col)]
-                };
-                let top = row('↓', st.stats.down, STACK_MAIN.0, STACK_MAIN.1, c.text);
-                let bottom = row('↑', st.stats.up, STACK_SUB.0, STACK_SUB.1, c.dim);
-                stacked(f, &top, &bottom);
-            } else {
-                for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
-                    f.text(&glyph.to_string(), 13.0, 600, c.accent);
-                    f.gap(4.0);
-                    f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
-                    f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
+            let view = &st.network_at(monitor).island;
+            let compact = view.compact;
+            let (size, weight) = if compact { (11.5, 600) } else { (13.0, 600) };
+            let mut items: Vec<Item> = vec![];
+            for (glyph, show, value, kind, col) in
+                [('↓', view.down, st.stats.down, Spark::NetDown(st.stats.down as f32), c.accent), ('↑', view.up, st.stats.up, Spark::NetUp(st.stats.up as f32), c.good)]
+            {
+                if show == MeterShow::Off {
+                    continue;
                 }
+                let mut runs = vec![Run::new(glyph.to_string(), "", size, weight, c.accent)];
+                if show.number() {
+                    runs.push(Run::new(" ", "", 12.5, 400, c.text));
+                    runs.push(Run::new(speed(value), "88.8 MB/s", if compact { 11.5 } else { 12.5 }, if compact { 600 } else { 400 }, c.text));
+                }
+                let spark = show.chart().then_some((kind, col, spark_w(false, compact)));
+                items.push(Item { runs, spark });
+            }
+            if compact {
+                zigzag(f, &items, 8.0, 4.0);
+            } else {
+                row(f, &items, 10.0, 6.0);
             }
         }
         Island::Ai => {

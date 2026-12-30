@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Ai, Alerts, AppsOn, Bar, BatteryCfg, Config, CpuCfg, Feeds, GpuCfg, Home, Island, MemoryCfg, SearchCfg, WeatherCfg};
+use smooth_core::config::{Agents, Ai, Alerts, AppsOn, Bar, BatteryCfg, Config, CpuCfg, DiskCfg, Feeds, GpuCfg, Home, Island, MemoryCfg, NetworkCfg, SearchCfg, WeatherCfg};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -94,6 +94,8 @@ pub enum Page {
     Cpu,
     Gpu,
     Memory,
+    Disk,
+    Network,
     Ai,
     Weather,
     Github,
@@ -106,7 +108,7 @@ impl Page {
     /// Categories of the settings sidebar. Island settings are opened from their island instead.
     pub const ALL: [Page; 7] = [Page::General, Page::Profiles, Page::Look, Page::Bar, Page::Keys, Page::Privacy, Page::About];
     /// Every page, also the ones reached from islands; used for rendering views.
-    pub const EVERY: [Page; 19] = [
+    pub const EVERY: [Page; 21] = [
         Page::General,
         Page::Profiles,
         Page::Look,
@@ -116,6 +118,8 @@ impl Page {
         Page::Cpu,
         Page::Gpu,
         Page::Memory,
+        Page::Disk,
+        Page::Network,
         Page::Keys,
         Page::Ai,
         Page::Weather,
@@ -137,6 +141,8 @@ pub fn island_settings_page(i: Island) -> Option<Page> {
         Island::Cpu => Some(Page::Cpu),
         Island::Gpu => Some(Page::Gpu),
         Island::Memory => Some(Page::Memory),
+        Island::Disk => Some(Page::Disk),
+        Island::Network => Some(Page::Network),
         Island::Ai => Some(Page::Ai),
         Island::Github => Some(Page::Github),
         Island::Battery => Some(Page::Battery),
@@ -495,6 +501,13 @@ pub struct State {
     pub mem_usage: VecDeque<f32>,
     /// Usage history of each GPU, in the order NVML reports them.
     pub gpu_usage: Vec<VecDeque<f32>>,
+    pub gpu_temp: Vec<VecDeque<f32>>,
+    /// Fraction of VRAM used, per GPU.
+    pub gpu_mem: Vec<VecDeque<f32>>,
+    pub gpu_power: Vec<VecDeque<f32>>,
+    /// Fraction of free space and busy time, per disk.
+    pub disk_free: Vec<VecDeque<f32>>,
+    pub disk_busy: Vec<VecDeque<f32>>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
 
@@ -615,6 +628,11 @@ impl State {
             cpu_power: Default::default(),
             mem_usage: Default::default(),
             gpu_usage: Default::default(),
+            gpu_temp: Default::default(),
+            gpu_mem: Default::default(),
+            gpu_power: Default::default(),
+            disk_free: Default::default(),
+            disk_busy: Default::default(),
             traffic: Default::default(),
             top: vec![],
             notes: vec![],
@@ -766,6 +784,12 @@ impl State {
     }
     pub fn memory_at(&self, monitor: isize) -> &MemoryCfg {
         self.cfg.memory_for(self.display_key(monitor))
+    }
+    pub fn disk_at(&self, monitor: isize) -> &DiskCfg {
+        self.cfg.disk_for(self.display_key(monitor))
+    }
+    pub fn network_at(&self, monitor: isize) -> &NetworkCfg {
+        self.cfg.network_for(self.display_key(monitor))
     }
     pub fn alerts_at(&self, monitor: isize) -> &Alerts {
         self.cfg.alerts_for(self.display_key(monitor))

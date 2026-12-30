@@ -46,9 +46,31 @@ choice!(
     Seat { Bar, Panel, Hidden }
 );
 choice!(
-    /// What the disk island tells: the space that is left, or how busy the drive is.
-    DiskShows { Free, Activity }
+    /// How a resource value is shown: off, as a number, as a chart, or both.
+    MeterShow { Off, Number, Chart, Both }
 );
+impl MeterShow {
+    pub fn number(self) -> bool {
+        matches!(self, MeterShow::Number | MeterShow::Both)
+    }
+    pub fn chart(self) -> bool {
+        matches!(self, MeterShow::Chart | MeterShow::Both)
+    }
+}
+fn legacy_meter(number: bool, chart: bool) -> MeterShow {
+    match (number, chart) {
+        (true, true) => MeterShow::Both,
+        (true, false) => MeterShow::Number,
+        (false, true) => MeterShow::Chart,
+        (false, false) => MeterShow::Off,
+    }
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ShowOrFlag {
+    Flag(bool),
+    Show(MeterShow),
+}
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
@@ -175,6 +197,8 @@ pub struct Config {
     pub cpu: CpuCfg,
     pub gpu: GpuCfg,
     pub memory: MemoryCfg,
+    pub disk: DiskCfg,
+    pub network: NetworkCfg,
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
@@ -240,11 +264,6 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
-    pub disk: DiskShows,
-    /// Stack the disk readings in two lines of smaller text.
-    pub disk_compact: bool,
-    /// Stack the network readings in two lines of smaller text.
-    pub network_compact: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -292,20 +311,43 @@ pub struct Home {
     pub min_height: f32,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CpuView {
-    pub usage_chart: bool,
-    pub temp: bool,
-    pub temp_chart: bool,
-    pub power: bool,
-    pub power_chart: bool,
+    pub usage: MeterShow,
+    pub temp: MeterShow,
+    pub power: MeterShow,
     /// On the island, stack the readings in two lines of smaller text and halve the charts.
     pub compact: bool,
 }
 impl Default for CpuView {
     fn default() -> Self {
-        Self { usage_chart: true, temp: true, temp_chart: true, power: true, power_chart: true, compact: false }
+        Self { usage: MeterShow::Both, temp: MeterShow::Both, power: MeterShow::Both, compact: false }
+    }
+}
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct CpuViewRaw {
+    usage: Option<MeterShow>,
+    temp: Option<ShowOrFlag>,
+    power: Option<ShowOrFlag>,
+    compact: Option<bool>,
+    usage_chart: Option<bool>,
+    temp_chart: Option<bool>,
+    power_chart: Option<bool>,
+}
+impl<'de> Deserialize<'de> for CpuView {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let r = CpuViewRaw::deserialize(d)?;
+        let usage = r.usage.unwrap_or_else(|| legacy_meter(true, r.usage_chart.unwrap_or(true)));
+        let with_chart = |v: Option<ShowOrFlag>, chart: Option<bool>| {
+            let chart = chart.unwrap_or(true);
+            match v {
+                Some(ShowOrFlag::Show(m)) => m,
+                Some(ShowOrFlag::Flag(on)) => legacy_meter(on, on && chart),
+                None => legacy_meter(true, chart),
+            }
+        };
+        Ok(Self { usage, temp: with_chart(r.temp, r.temp_chart), power: with_chart(r.power, r.power_chart), compact: r.compact.unwrap_or(false) })
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -314,20 +356,48 @@ pub struct CpuCfg {
     pub island: CpuView,
     pub panel: CpuView,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct GpuView {
-    pub usage_chart: bool,
-    pub temp: bool,
-    pub memory: bool,
+    pub usage: MeterShow,
+    pub temp: MeterShow,
+    pub memory: MeterShow,
     pub vram: VramShow,
-    pub power: bool,
+    pub power: MeterShow,
     /// On the island, stack the readings in two lines of smaller text and halve the chart.
     pub compact: bool,
 }
 impl Default for GpuView {
     fn default() -> Self {
-        Self { usage_chart: true, temp: true, memory: true, vram: VramShow::UsedTotal, power: true, compact: false }
+        Self { usage: MeterShow::Both, temp: MeterShow::Number, memory: MeterShow::Number, vram: VramShow::UsedTotal, power: MeterShow::Number, compact: false }
+    }
+}
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct GpuViewRaw {
+    usage: Option<MeterShow>,
+    temp: Option<ShowOrFlag>,
+    memory: Option<ShowOrFlag>,
+    vram: Option<VramShow>,
+    power: Option<ShowOrFlag>,
+    compact: Option<bool>,
+    usage_chart: Option<bool>,
+}
+impl<'de> Deserialize<'de> for GpuView {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let r = GpuViewRaw::deserialize(d)?;
+        let one = |v: Option<ShowOrFlag>, default: MeterShow| match v {
+            Some(ShowOrFlag::Show(m)) => m,
+            Some(ShowOrFlag::Flag(on)) => legacy_meter(on, false),
+            None => default,
+        };
+        Ok(Self {
+            usage: r.usage.unwrap_or_else(|| legacy_meter(true, r.usage_chart.unwrap_or(true))),
+            temp: one(r.temp, MeterShow::Number),
+            memory: one(r.memory, MeterShow::Number),
+            vram: r.vram.unwrap_or(VramShow::UsedTotal),
+            power: one(r.power, MeterShow::Number),
+            compact: r.compact.unwrap_or(false),
+        })
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -336,33 +406,81 @@ pub struct GpuCfg {
     pub island: GpuView,
     pub panel: GpuView,
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct MemoryIslandView {
-    pub chart: bool,
-    pub percent: bool,
-    pub used: bool,
-    pub total: bool,
+    pub percent: MeterShow,
+    pub used: MeterShow,
+    pub total: MeterShow,
     /// Stack the readings in two lines of smaller text and halve the chart.
     pub compact: bool,
 }
 impl Default for MemoryIslandView {
     fn default() -> Self {
-        Self { chart: true, percent: true, used: true, total: false, compact: false }
+        Self { percent: MeterShow::Both, used: MeterShow::Number, total: MeterShow::Off, compact: false }
     }
 }
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(default)]
+struct MemoryIslandRaw {
+    percent: Option<ShowOrFlag>,
+    used: Option<ShowOrFlag>,
+    total: Option<ShowOrFlag>,
+    chart: Option<bool>,
+    compact: Option<bool>,
+}
+impl<'de> Deserialize<'de> for MemoryIslandView {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let r = MemoryIslandRaw::deserialize(d)?;
+        let chart = r.chart.unwrap_or(true);
+        let percent = match r.percent {
+            Some(ShowOrFlag::Show(m)) => m,
+            Some(ShowOrFlag::Flag(on)) => legacy_meter(on, chart),
+            None => legacy_meter(true, chart),
+        };
+        let one = |v: Option<ShowOrFlag>, default: MeterShow| match v {
+            Some(ShowOrFlag::Show(m)) => m,
+            Some(ShowOrFlag::Flag(on)) => legacy_meter(on, false),
+            None => default,
+        };
+        Ok(Self { percent, used: one(r.used, MeterShow::Number), total: one(r.total, MeterShow::Off), compact: r.compact.unwrap_or(false) })
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct MemoryPanelView {
-    pub chart: bool,
-    pub percent: bool,
-    pub used: bool,
-    pub total: bool,
+    pub percent: MeterShow,
+    pub used: MeterShow,
+    pub total: MeterShow,
     pub processes: bool,
 }
 impl Default for MemoryPanelView {
     fn default() -> Self {
-        Self { chart: true, percent: true, used: true, total: true, processes: true }
+        Self { percent: MeterShow::Both, used: MeterShow::Number, total: MeterShow::Number, processes: true }
+    }
+}
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct MemoryPanelRaw {
+    percent: Option<ShowOrFlag>,
+    used: Option<ShowOrFlag>,
+    total: Option<ShowOrFlag>,
+    chart: Option<bool>,
+    processes: Option<bool>,
+}
+impl<'de> Deserialize<'de> for MemoryPanelView {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let r = MemoryPanelRaw::deserialize(d)?;
+        let chart = r.chart.unwrap_or(true);
+        let percent = match r.percent {
+            Some(ShowOrFlag::Show(m)) => m,
+            Some(ShowOrFlag::Flag(on)) => legacy_meter(on, chart),
+            None => legacy_meter(true, chart),
+        };
+        let one = |v: Option<ShowOrFlag>, default: MeterShow| match v {
+            Some(ShowOrFlag::Show(m)) => m,
+            Some(ShowOrFlag::Flag(on)) => legacy_meter(on, false),
+            None => default,
+        };
+        Ok(Self { percent, used: one(r.used, MeterShow::Number), total: one(r.total, MeterShow::Number), processes: r.processes.unwrap_or(true) })
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -370,6 +488,66 @@ impl Default for MemoryPanelView {
 pub struct MemoryCfg {
     pub island: MemoryIslandView,
     pub panel: MemoryPanelView,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DiskIslandView {
+    pub free: MeterShow,
+    pub active: MeterShow,
+    /// Stack the readings in two lines of smaller text and halve the charts.
+    pub compact: bool,
+}
+impl Default for DiskIslandView {
+    fn default() -> Self {
+        Self { free: MeterShow::Number, active: MeterShow::Off, compact: false }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DiskPanelView {
+    pub free: MeterShow,
+    pub active: MeterShow,
+}
+impl Default for DiskPanelView {
+    fn default() -> Self {
+        Self { free: MeterShow::Number, active: MeterShow::Number }
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DiskCfg {
+    pub island: DiskIslandView,
+    pub panel: DiskPanelView,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NetworkIslandView {
+    pub down: MeterShow,
+    pub up: MeterShow,
+    /// Stack the readings in two lines of smaller text and halve the charts.
+    pub compact: bool,
+}
+impl Default for NetworkIslandView {
+    fn default() -> Self {
+        Self { down: MeterShow::Number, up: MeterShow::Number, compact: false }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NetworkPanelView {
+    pub down: MeterShow,
+    pub up: MeterShow,
+}
+impl Default for NetworkPanelView {
+    fn default() -> Self {
+        Self { down: MeterShow::Both, up: MeterShow::Both }
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NetworkCfg {
+    pub island: NetworkIslandView,
+    pub panel: NetworkPanelView,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -499,6 +677,8 @@ pub struct Profile {
     pub cpu: CpuCfg,
     pub gpu: GpuCfg,
     pub memory: MemoryCfg,
+    pub disk: DiskCfg,
+    pub network: NetworkCfg,
     pub alerts: Alerts,
     pub feeds: Feeds,
     pub ai: Ai,
@@ -517,6 +697,8 @@ impl Profile {
                 cpu: c.cpu_for(m).clone(),
                 gpu: c.gpu_for(m).clone(),
                 memory: c.memory_for(m).clone(),
+                disk: c.disk_for(m).clone(),
+                network: c.network_for(m).clone(),
                 alerts: c.alerts_for(m).clone(),
                 feeds: c.feeds_for(m).clone(),
                 ai: c.ai_for(m).clone(),
@@ -530,6 +712,8 @@ impl Profile {
                 cpu: c.cpu.clone(),
                 gpu: c.gpu.clone(),
                 memory: c.memory.clone(),
+                disk: c.disk.clone(),
+                network: c.network.clone(),
                 alerts: c.alerts.clone(),
                 feeds: c.feeds.clone(),
                 ai: c.ai.clone(),
@@ -545,6 +729,8 @@ impl Profile {
         c.cpu = self.cpu;
         c.gpu = self.gpu;
         c.memory = self.memory;
+        c.disk = self.disk;
+        c.network = self.network;
         c.alerts = self.alerts;
         c.feeds = self.feeds;
         c.ai = self.ai;
@@ -610,9 +796,6 @@ impl Default for Bar {
             magnify: true,
             middle_click_closes: false,
             labels: true,
-            disk: DiskShows::Free,
-            disk_compact: false,
-            network_compact: false,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
@@ -741,6 +924,8 @@ impl Config {
             cpu: section(&t, "cpu"),
             gpu: section(&t, "gpu"),
             memory: section(&t, "memory"),
+            disk: section(&t, "disk"),
+            network: section(&t, "network"),
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
@@ -753,9 +938,35 @@ impl Config {
         if let Some(raw) = t.get("cpu").and_then(|v| v.as_table()) {
             if !raw.contains_key("island") && !raw.contains_key("panel") {
                 let flag = |key: &str| raw.get(key).and_then(|v| v.as_bool()).unwrap_or(true);
-                let old = CpuView { usage_chart: flag("chart"), temp: flag("temp"), temp_chart: flag("temp_chart"), power: flag("power"), power_chart: flag("power_chart"), ..CpuView::default() };
+                let old = CpuView {
+                    usage: legacy_meter(true, flag("chart")),
+                    temp: legacy_meter(flag("temp"), flag("temp") && flag("temp_chart")),
+                    power: legacy_meter(flag("power"), flag("power") && flag("power_chart")),
+                    compact: false,
+                };
                 c.cpu = CpuCfg { island: old.clone(), panel: old };
             }
+        }
+        // Older files kept the disk and network choices on the bar; each now has its own section.
+        let legacy_views = |raw: &toml::Table, disk: &mut DiskCfg, network: &mut NetworkCfg, disk_old: bool, network_old: bool| {
+            if disk_old {
+                if let Some(show) = raw.get("disk").and_then(|v| v.as_str()) {
+                    let active = show == "activity";
+                    disk.island.free = if active { MeterShow::Off } else { MeterShow::Number };
+                    disk.island.active = if active { MeterShow::Number } else { MeterShow::Off };
+                }
+                if let Some(flag) = raw.get("disk_compact").and_then(|v| v.as_bool()) {
+                    disk.island.compact = flag;
+                }
+            }
+            if network_old {
+                if let Some(flag) = raw.get("network_compact").and_then(|v| v.as_bool()) {
+                    network.island.compact = flag;
+                }
+            }
+        };
+        if let Some(raw) = t.get("bar").and_then(|v| v.as_table()) {
+            legacy_views(raw, &mut c.disk, &mut c.network, t.get("disk").is_none(), t.get("network").is_none());
         }
         // Older files kept one Start alignment under [search]; it now lives in each bar/profile.
         let legacy_align = t.get("search").and_then(|s| s.get("start_align")).cloned().and_then(|v| v.try_into::<StartAlign>().ok());
@@ -831,6 +1042,15 @@ impl Config {
                     }
                     if missing("memory") {
                         profile.memory = cur.memory.clone();
+                    }
+                    if missing("disk") {
+                        profile.disk = cur.disk.clone();
+                    }
+                    if missing("network") {
+                        profile.network = cur.network.clone();
+                    }
+                    if let Some(raw_bar) = raw.get("bar").and_then(|v| v.as_table()) {
+                        legacy_views(raw_bar, &mut profile.disk, &mut profile.network, raw.get("disk").is_none(), raw.get("network").is_none());
                     }
                     if missing("alerts") {
                         profile.alerts = cur.alerts.clone();
@@ -984,6 +1204,8 @@ per_screen!(
     cpu_for, cpu_for_mut, cpu, CpuCfg;
     gpu_for, gpu_for_mut, gpu, GpuCfg;
     memory_for, memory_for_mut, memory, MemoryCfg;
+    disk_for, disk_for_mut, disk, DiskCfg;
+    network_for, network_for_mut, network, NetworkCfg;
     alerts_for, alerts_for_mut, alerts, Alerts;
     feeds_for, feeds_for_mut, feeds, Feeds;
     ai_for, ai_for_mut, ai, Ai;
@@ -1102,38 +1324,49 @@ mod tests {
     #[test]
     fn home_minimum_height_and_cpu_panel_options_round_trip() {
         let c = Config::default();
-        assert_eq!((c.home.min_height, c.home.island_media, c.cpu.island.usage_chart, c.cpu.panel.temp), (160.0, true, true, true));
-        assert_eq!((c.gpu.island.memory, c.memory.panel.processes), (true, true));
+        assert_eq!((c.home.min_height, c.home.island_media, c.cpu.island.usage, c.cpu.panel.temp), (160.0, true, MeterShow::Both, MeterShow::Both));
+        assert_eq!((c.gpu.island.memory, c.memory.panel.processes), (MeterShow::Number, true));
         let mut c = c;
         c.home.min_height = 240.0;
         c.home.island_media = false;
-        c.cpu.island.usage_chart = false;
-        c.cpu.panel.temp_chart = false;
-        c.gpu.panel.power = false;
-        c.memory.island.total = true;
-        c.memory.island.percent = false;
+        c.cpu.island.usage = MeterShow::Number;
+        c.cpu.panel.temp = MeterShow::Chart;
+        c.gpu.panel.power = MeterShow::Off;
+        c.memory.island.total = MeterShow::Number;
+        c.memory.island.percent = MeterShow::Chart;
         c.memory.panel.processes = false;
+        c.disk.island.active = MeterShow::Both;
+        c.network.panel.down = MeterShow::Chart;
         let text = toml::to_string_pretty(&c).unwrap();
         let back = Config::parse(&text);
         assert_eq!(
             (
                 back.home.min_height,
                 back.home.island_media,
-                back.cpu.island.usage_chart,
-                back.cpu.panel.temp_chart,
+                back.cpu.island.usage,
+                back.cpu.panel.temp,
                 back.gpu.panel.power,
                 back.memory.island.total,
                 back.memory.island.percent,
-                back.memory.panel.processes
+                back.memory.panel.processes,
+                back.disk.island.active,
+                back.network.panel.down,
             ),
-            (240.0, false, false, false, false, true, false, false)
+            (240.0, false, MeterShow::Number, MeterShow::Chart, MeterShow::Off, MeterShow::Number, MeterShow::Chart, false, MeterShow::Both, MeterShow::Chart)
         );
-        assert!(back.memory.panel.percent);
+        assert_eq!(back.memory.panel.percent, MeterShow::Both);
         assert_eq!(Config::parse("[home]\nmin_height = 9999\n").home.min_height, 9999.0);
         assert_eq!(Config::parse("[home]\nmin_height = 20\n").home.min_height, 80.0);
         assert!(Config::parse("[home]\nmedia = true\n").home.island_media);
         let old = Config::parse("[cpu]\nchart = false\ntemp = false\ntemp_chart = false\npower = false\npower_chart = false\n");
-        assert!(!old.cpu.island.usage_chart && !old.cpu.panel.usage_chart && !old.cpu.island.power_chart && !old.cpu.panel.power_chart);
+        assert_eq!((old.cpu.island.usage, old.cpu.panel.usage, old.cpu.island.power, old.cpu.panel.power), (MeterShow::Number, MeterShow::Number, MeterShow::Off, MeterShow::Off));
+        let old = Config::parse("[cpu.island]\nusage_chart = false\ntemp = true\ntemp_chart = false\npower = true\npower_chart = true\n");
+        assert_eq!((old.cpu.island.usage, old.cpu.island.temp, old.cpu.island.power), (MeterShow::Number, MeterShow::Number, MeterShow::Both));
+        let old = Config::parse("[gpu.island]\nusage_chart = false\ntemp = false\nmemory = true\npower = false\n[memory.island]\nchart = false\npercent = true\nused = true\ntotal = false\n");
+        assert_eq!((old.gpu.island.usage, old.gpu.island.temp, old.gpu.island.memory, old.gpu.island.power), (MeterShow::Number, MeterShow::Off, MeterShow::Number, MeterShow::Off));
+        assert_eq!((old.memory.island.percent, old.memory.island.used, old.memory.island.total), (MeterShow::Number, MeterShow::Number, MeterShow::Off));
+        let old = Config::parse("[bar]\ndisk = \"activity\"\ndisk_compact = true\nnetwork_compact = true\n");
+        assert_eq!((old.disk.island.free, old.disk.island.active, old.disk.island.compact, old.network.island.compact), (MeterShow::Off, MeterShow::Number, true, true));
     }
     #[test]
     fn old_profiles_inherit_new_sections_and_share_start_pins() {
@@ -1168,7 +1401,7 @@ edge = "bottom"
     fn profile_sections_are_saved_and_applied_per_screen() {
         let mut c = Config::default();
         c.weather.town = Some(Town { name: "Krakow".into(), region: "PL".into(), lat: 50.0, lon: 20.0 });
-        c.cpu.island.usage_chart = false;
+        c.cpu.island.usage = MeterShow::Number;
         c.memory.panel.processes = false;
         c.ai.detail = Detail::Names;
         c.battery.hide_names = true;
@@ -1182,12 +1415,12 @@ edge = "bottom"
         c.weather_for_mut("D1").town = None;
         assert!(c.weather_for("D1").town.is_none());
         assert!(c.weather.town.is_some());
-        assert!(!c.profiles.items["Second"].cpu.island.usage_chart);
-        c.cpu_for_mut("D1").island.usage_chart = true;
-        assert!(c.profiles.items["Main"].cpu.island.usage_chart);
-        assert!(!c.cpu.island.usage_chart);
+        assert_eq!(c.profiles.items["Second"].cpu.island.usage, MeterShow::Number);
+        c.cpu_for_mut("D1").island.usage = MeterShow::Both;
+        assert_eq!(c.profiles.items["Main"].cpu.island.usage, MeterShow::Both);
+        assert_eq!(c.cpu.island.usage, MeterShow::Number);
         assert!(c.apply_profile("Main"));
-        assert!(c.cpu.island.usage_chart);
+        assert_eq!(c.cpu.island.usage, MeterShow::Both);
         assert_eq!(c.start.pins, Some(vec!["notepad".into()]));
     }
 
