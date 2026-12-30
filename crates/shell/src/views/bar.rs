@@ -61,6 +61,60 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     }
 }
 
+/// A piece of text in a compact island's two-line block.
+struct Run {
+    text: String,
+    like: String,
+    size: f32,
+    weight: u16,
+    color: Color,
+}
+impl Run {
+    fn new(text: impl Into<String>, like: &str, size: f32, weight: u16, color: Color) -> Self {
+        Self { text: text.into(), like: like.into(), size, weight, color }
+    }
+    fn width(&self, sh: &Shared) -> f32 {
+        let mut w = sh.measure(&self.text, self.size, self.weight, None).0;
+        if !self.like.is_empty() {
+            w = w.max(sh.measure(&self.like, self.size, self.weight, None).0);
+        }
+        w.ceil() + 1.0
+    }
+}
+const STACK_MAIN: (f32, u16) = (12.5, 600);
+const STACK_SUB: (f32, u16) = (10.5, 400);
+/// Lays out an island's readings as two stacked lines: the main value on top, smaller details
+/// below. With no details the main value takes the whole height.
+fn stacked(f: &mut Flow, top: &[Run], bottom: &[Run]) {
+    let row = |runs: &[Run]| runs.iter().map(|r| r.width(f.sh)).sum::<f32>();
+    let w = row(top).max(row(bottom)).ceil() + 1.0;
+    f.add(w, |ui, r| {
+        let draw = |ui: &Ui, runs: &[Run], y: f32, h: f32| {
+            let mut x = r.x;
+            for run in runs {
+                let rw = run.width(ui.p.shared());
+                ui.text(&run.text, rect(x, r.y + y, rw, h), run.size, run.weight, run.color);
+                x += rw;
+            }
+        };
+        if bottom.is_empty() {
+            draw(ui, top, 0.0, r.h);
+        } else {
+            draw(ui, top, 4.0, 17.0);
+            draw(ui, bottom, 20.0, 16.0);
+        }
+    });
+}
+fn separator(c: Color) -> Run {
+    Run::new(" · ", "", STACK_SUB.0, STACK_SUB.1, c)
+}
+fn spark(f: &mut Flow, w: f32, col: Color, hist: impl FnOnce() -> Vec<f32>) {
+    f.add(w, move |ui, r| {
+        let h = hist();
+        ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, col, true);
+    });
+}
+
 pub fn tray_shown(st: &State, i: usize) -> bool {
     st.tray.get(i).is_some_and(|t| !t.hidden && !t.of_windows() && t.image.is_some())
 }
@@ -438,28 +492,58 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             let view = &st.memory_at(monitor).island;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             gauge(f, v, g::MEMORY);
-            if view.percent {
-                f.gap(8.0);
-                f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            }
-            if view.chart {
-                f.gap(8.0);
-                f.add(52.0, |ui, r| {
-                    let mut h: Vec<f32> = st.mem_usage.iter().copied().collect();
-                    while h.len() < 30 {
-                        h.insert(0, 0.0);
+            let amount = match (view.used, view.total) {
+                (true, true) => Some(format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total))),
+                (true, false) => Some(bytes(s.mem_used)),
+                (false, true) => Some(bytes(s.mem_total)),
+                _ => None,
+            };
+            if view.compact {
+                let mut top = vec![];
+                let mut bottom = vec![];
+                if view.percent {
+                    top.push(Run::new(percent(v), "88%", STACK_MAIN.0, STACK_MAIN.1, c.text));
+                }
+                if let Some(text) = amount {
+                    if view.percent {
+                        bottom.push(Run::new(text, "", STACK_SUB.0, STACK_SUB.1, c.dim));
+                    } else {
+                        top.push(Run::new(text, "", STACK_MAIN.0, STACK_MAIN.1, c.text));
                     }
-                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
-                });
-            }
-            if view.used || view.total {
-                let text = match (view.used, view.total) {
-                    (true, true) => format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)),
-                    (true, false) => bytes(s.mem_used),
-                    _ => bytes(s.mem_total),
-                };
-                f.gap(6.0);
-                f.text(&text, 12.5, 400, c.dim);
+                }
+                if !top.is_empty() || !bottom.is_empty() {
+                    f.gap(8.0);
+                    stacked(f, &top, &bottom);
+                }
+                if view.chart {
+                    f.gap(8.0);
+                    spark(f, 26.0, load_color(&c, v), || {
+                        let mut h: Vec<f32> = st.mem_usage.iter().copied().collect();
+                        while h.len() < 30 {
+                            h.insert(0, 0.0);
+                        }
+                        h
+                    });
+                }
+            } else {
+                if view.percent {
+                    f.gap(8.0);
+                    f.sized(&percent(v), "88%", 13.0, 600, c.text);
+                }
+                if view.chart {
+                    f.gap(8.0);
+                    spark(f, 52.0, load_color(&c, v), || {
+                        let mut h: Vec<f32> = st.mem_usage.iter().copied().collect();
+                        while h.len() < 30 {
+                            h.insert(0, 0.0);
+                        }
+                        h
+                    });
+                }
+                if let Some(text) = amount {
+                    f.gap(6.0);
+                    f.text(&text, 12.5, 400, c.dim);
+                }
             }
         }
         Island::Cpu => {
@@ -467,31 +551,52 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             let view = &st.cpu_at(monitor).island;
             f.icon(g::CPU, 15.0, c.dim);
             f.gap(7.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            if view.usage_chart {
-                f.gap(8.0);
-                f.add(52.0, |ui, r| {
-                    let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                    while h.len() < 30 {
-                        h.insert(0, 0.0);
+            if view.compact {
+                let top = [Run::new(percent(v), "88%", STACK_MAIN.0, STACK_MAIN.1, c.text)];
+                let mut sub: Vec<Run> = vec![];
+                if view.temp {
+                    if let Some(t) = st.stats.temp {
+                        let col = if t >= 85.0 {
+                            c.bad
+                        } else if t >= 70.0 {
+                            c.warn
+                        } else {
+                            c.dim
+                        };
+                        sub.push(Run::new(format!("{t:.0}°C"), "88°C", STACK_SUB.0, STACK_SUB.1, col));
                     }
-                    ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
-                });
-            }
-            if view.temp {
-                if let Some(t) = st.stats.temp {
-                    let col = if t >= 85.0 {
-                        c.bad
-                    } else if t >= 70.0 {
-                        c.warn
-                    } else {
-                        c.text
-                    };
-                    f.gap(10.0);
-                    f.sized(&format!("{t:.0}°C"), "88°C", 13.0, 600, col);
-                    if view.temp_chart {
-                        f.gap(6.0);
-                        f.add(40.0, |ui, r| {
+                }
+                if view.power {
+                    if let Some(w) = st.stats.power {
+                        if !sub.is_empty() {
+                            sub.push(separator(c.dim));
+                        }
+                        sub.push(Run::new(format!("{w:.0} W"), "188 W", STACK_SUB.0, STACK_SUB.1, c.dim));
+                    }
+                }
+                stacked(f, &top, &sub);
+                if view.usage_chart {
+                    f.gap(6.0);
+                    spark(f, 26.0, load_color(&c, v), || {
+                        let mut h: Vec<f32> = st.cpu.iter().copied().collect();
+                        while h.len() < 30 {
+                            h.insert(0, 0.0);
+                        }
+                        h
+                    });
+                }
+                if view.temp && view.temp_chart {
+                    if let Some(t) = st.stats.temp {
+                        let col = if t >= 85.0 {
+                            c.bad
+                        } else if t >= 70.0 {
+                            c.warn
+                        } else {
+                            c.text
+                        };
+                        let col = if t >= 70.0 { col } else { c.accent };
+                        f.gap(4.0);
+                        spark(f, 20.0, col, || {
                             let mut h: Vec<f32> = st.cpu_temp.iter().map(|x| (x / 100.0).clamp(0.0, 1.0)).collect();
                             if h.is_empty() {
                                 h.push((t / 100.0).clamp(0.0, 1.0));
@@ -499,19 +604,14 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                             while h.len() < 30 {
                                 h.insert(0, h[0]);
                             }
-                            let col = if t >= 70.0 { col } else { c.accent };
-                            ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, col, true);
+                            h
                         });
                     }
                 }
-            }
-            if view.power {
-                if let Some(w) = st.stats.power {
-                    f.gap(10.0);
-                    f.sized(&format!("{w:.0} W"), "188 W", 13.0, 600, c.text);
-                    if view.power_chart {
-                        f.gap(6.0);
-                        f.add(40.0, |ui, r| {
+                if view.power && view.power_chart {
+                    if let Some(w) = st.stats.power {
+                        f.gap(4.0);
+                        spark(f, 20.0, c.accent, || {
                             let peak = st.cpu_power.iter().copied().fold(100.0f32, f32::max) * 1.1;
                             let mut h: Vec<f32> = st.cpu_power.iter().map(|x| (x / peak).clamp(0.0, 1.0)).collect();
                             if h.is_empty() {
@@ -520,8 +620,67 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                             while h.len() < 30 {
                                 h.insert(0, h[0]);
                             }
-                            ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, c.accent, true);
+                            h
                         });
+                    }
+                }
+            } else {
+                f.sized(&percent(v), "88%", 13.0, 600, c.text);
+                if view.usage_chart {
+                    f.gap(8.0);
+                    spark(f, 52.0, load_color(&c, v), || {
+                        let mut h: Vec<f32> = st.cpu.iter().copied().collect();
+                        while h.len() < 30 {
+                            h.insert(0, 0.0);
+                        }
+                        h
+                    });
+                }
+                if view.temp {
+                    if let Some(t) = st.stats.temp {
+                        let col = if t >= 85.0 {
+                            c.bad
+                        } else if t >= 70.0 {
+                            c.warn
+                        } else {
+                            c.text
+                        };
+                        f.gap(10.0);
+                        f.sized(&format!("{t:.0}°C"), "88°C", 13.0, 600, col);
+                        if view.temp_chart {
+                            f.gap(6.0);
+                            let col = if t >= 70.0 { col } else { c.accent };
+                            spark(f, 40.0, col, || {
+                                let mut h: Vec<f32> = st.cpu_temp.iter().map(|x| (x / 100.0).clamp(0.0, 1.0)).collect();
+                                if h.is_empty() {
+                                    h.push((t / 100.0).clamp(0.0, 1.0));
+                                }
+                                while h.len() < 30 {
+                                    h.insert(0, h[0]);
+                                }
+                                h
+                            });
+                        }
+                    }
+                }
+                if view.power {
+                    if let Some(w) = st.stats.power {
+                        f.gap(10.0);
+                        f.sized(&format!("{w:.0} W"), "188 W", 13.0, 600, c.text);
+                        if view.power_chart {
+                            f.gap(6.0);
+                            spark(f, 40.0, c.accent, || {
+                                let peak = st.cpu_power.iter().copied().fold(100.0f32, f32::max) * 1.1;
+                                let mut h: Vec<f32> = st.cpu_power.iter().map(|x| (x / peak).clamp(0.0, 1.0)).collect();
+                                if h.is_empty() {
+                                    h.push((w / peak).clamp(0.0, 1.0));
+                                }
+                                while h.len() < 30 {
+                                    h.insert(0, h[0]);
+                                }
+                                h
+                            });
+                        }
                     }
                 }
             }
@@ -532,39 +691,81 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             f.gap(7.0);
             let busiest = st.stats.gpus.iter().enumerate().max_by(|a, b| a.1.usage.total_cmp(&b.1.usage).then_with(|| b.0.cmp(&a.0)));
             if let Some((index, g)) = busiest {
-                f.sized(&percent(g.usage), "88%", 13.0, 600, c.text);
-                if view.usage_chart {
-                    f.gap(8.0);
-                    f.add(52.0, |ui, r| {
-                        let mut h: Vec<f32> = st.gpu_usage.get(index).map(|q| q.iter().copied().collect()).unwrap_or_default();
-                        while h.len() < 30 {
-                            h.insert(0, 0.0);
+                if view.compact {
+                    let top = [Run::new(percent(g.usage), "88%", STACK_MAIN.0, STACK_MAIN.1, c.text)];
+                    let mut sub: Vec<Run> = vec![];
+                    if view.temp {
+                        if let Some(t) = g.temp {
+                            let col = if t >= 85.0 {
+                                c.bad
+                            } else if t >= 70.0 {
+                                c.warn
+                            } else {
+                                c.dim
+                            };
+                            sub.push(Run::new(format!("{t:.0}°C"), "88°C", STACK_SUB.0, STACK_SUB.1, col));
                         }
-                        ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, g.usage), true);
-                    });
-                }
-                if view.temp {
-                    if let Some(t) = g.temp {
-                        let col = if t >= 85.0 {
-                            c.bad
-                        } else if t >= 70.0 {
-                            c.warn
-                        } else {
-                            c.text
-                        };
-                        f.gap(10.0);
-                        f.sized(&format!("{t:.0}°C"), "88°C", 13.0, 600, col);
                     }
-                }
-                if view.memory && g.memory_total > 0 {
-                    f.gap(10.0);
-                    let text = vram_text(g, view.vram);
-                    f.text(&text, 12.5, 400, c.dim);
-                }
-                if view.power {
-                    if let Some(w) = g.power {
+                    if view.memory && g.memory_total > 0 {
+                        if !sub.is_empty() {
+                            sub.push(separator(c.dim));
+                        }
+                        sub.push(Run::new(vram_text(g, view.vram), "", STACK_SUB.0, STACK_SUB.1, c.dim));
+                    }
+                    if view.power {
+                        if let Some(w) = g.power {
+                            if !sub.is_empty() {
+                                sub.push(separator(c.dim));
+                            }
+                            sub.push(Run::new(format!("{w:.0} W"), "188 W", STACK_SUB.0, STACK_SUB.1, c.dim));
+                        }
+                    }
+                    stacked(f, &top, &sub);
+                    if view.usage_chart {
+                        f.gap(6.0);
+                        spark(f, 26.0, load_color(&c, g.usage), || {
+                            let mut h: Vec<f32> = st.gpu_usage.get(index).map(|q| q.iter().copied().collect()).unwrap_or_default();
+                            while h.len() < 30 {
+                                h.insert(0, 0.0);
+                            }
+                            h
+                        });
+                    }
+                } else {
+                    f.sized(&percent(g.usage), "88%", 13.0, 600, c.text);
+                    if view.usage_chart {
+                        f.gap(8.0);
+                        spark(f, 52.0, load_color(&c, g.usage), || {
+                            let mut h: Vec<f32> = st.gpu_usage.get(index).map(|q| q.iter().copied().collect()).unwrap_or_default();
+                            while h.len() < 30 {
+                                h.insert(0, 0.0);
+                            }
+                            h
+                        });
+                    }
+                    if view.temp {
+                        if let Some(t) = g.temp {
+                            let col = if t >= 85.0 {
+                                c.bad
+                            } else if t >= 70.0 {
+                                c.warn
+                            } else {
+                                c.text
+                            };
+                            f.gap(10.0);
+                            f.sized(&format!("{t:.0}°C"), "88°C", 13.0, 600, col);
+                        }
+                    }
+                    if view.memory && g.memory_total > 0 {
                         f.gap(10.0);
-                        f.sized(&format!("{w:.0} W"), "188 W", 13.0, 600, c.text);
+                        let text = vram_text(g, view.vram);
+                        f.text(&text, 12.5, 400, c.dim);
+                    }
+                    if view.power {
+                        if let Some(w) = g.power {
+                            f.gap(10.0);
+                            f.sized(&format!("{w:.0} W"), "188 W", 13.0, 600, c.text);
+                        }
                     }
                 }
             } else {
@@ -577,24 +778,43 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                 DiskShows::Free => {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
                     gauge(f, v, g::DISK);
-                    f.gap(8.0);
-                    f.text(&bytes(d.free), 13.0, 600, c.text);
-                    f.gap(5.0);
-                    f.text(tr("free"), 12.5, 400, c.dim);
+                    if bar.disk_compact {
+                        f.gap(8.0);
+                        stacked(f, &[Run::new(bytes(d.free), "", STACK_MAIN.0, STACK_MAIN.1, c.text)], &[Run::new(tr("free"), "", STACK_SUB.0, STACK_SUB.1, c.dim)]);
+                    } else {
+                        f.gap(8.0);
+                        f.text(&bytes(d.free), 13.0, 600, c.text);
+                        f.gap(5.0);
+                        f.text(tr("free"), 12.5, 400, c.dim);
+                    }
                 }
                 DiskShows::Activity => {
                     gauge(f, d.busy, g::DISK);
-                    f.gap(8.0);
-                    f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
+                    if bar.disk_compact {
+                        f.gap(8.0);
+                        stacked(f, &[Run::new(percent(d.busy), "88%", STACK_MAIN.0, STACK_MAIN.1, c.text)], &[Run::new(tr("active"), "", STACK_SUB.0, STACK_SUB.1, c.dim)]);
+                    } else {
+                        f.gap(8.0);
+                        f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
+                    }
                 }
             }
         }
         Island::Network => {
-            for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
-                f.text(&glyph.to_string(), 13.0, 600, c.accent);
-                f.gap(4.0);
-                f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
-                f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
+            if bar.network_compact {
+                let row = |glyph: char, v: f64, size: f32, weight: u16, col: Color| {
+                    vec![Run::new(glyph.to_string(), "", size, weight, c.accent), Run::new(" ", "", size, weight, col), Run::new(speed(v), "88.8 MB/s", size, weight, col)]
+                };
+                let top = row('↓', st.stats.down, STACK_MAIN.0, STACK_MAIN.1, c.text);
+                let bottom = row('↑', st.stats.up, STACK_SUB.0, STACK_SUB.1, c.dim);
+                stacked(f, &top, &bottom);
+            } else {
+                for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
+                    f.text(&glyph.to_string(), 13.0, 600, c.accent);
+                    f.gap(4.0);
+                    f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
+                    f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
+                }
             }
         }
         Island::Ai => {

@@ -477,6 +477,10 @@ fn rows(l: &mut List, p: Page) {
             }
             if bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks_bar!(screen, bar.disk, disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+                l.switch(tr("Compact disk island"), tr("Smaller text in two lines; charts half as wide"), bar.disk_compact, bar_act(&screen, |b| b.disk_compact ^= true));
+            }
+            if bar.order.contains(&Island::Network) {
+                l.switch(tr("Compact network island"), tr("Smaller text in two lines; charts half as wide"), bar.network_compact, bar_act(&screen, |b| b.network_compact ^= true));
             }
             l.section(tr("Per-screen profiles"));
             l.button(tr("Per-screen profiles"), tr("Each screen can use the current settings or a saved profile's settings."), tr("Profiles"), Act::Open(What::Settings(Page::Profiles)));
@@ -626,6 +630,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Processor"));
             let cpu = cfg.cpu_for(&screen);
             if island {
+                l.switch(tr("Compact two lines"), tr("Smaller text in two lines; charts half as wide"), cpu.island.compact, cpu_act(&screen, |c| c.island.compact ^= true));
                 l.switch(tr("Show usage chart"), "", cpu.island.usage_chart, cpu_act(&screen, |c| c.island.usage_chart ^= true));
                 l.switch(tr("Show temperature"), "", cpu.island.temp, cpu_act(&screen, |c| c.island.temp ^= true));
                 l.switch(tr("Show temperature chart"), "", cpu.island.temp_chart, cpu_act(&screen, |c| c.island.temp_chart ^= true));
@@ -646,6 +651,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Graphics"));
             let gpu = cfg.gpu_for(&screen);
             if island {
+                l.switch(tr("Compact two lines"), tr("Smaller text in two lines; charts half as wide"), gpu.island.compact, gpu_act(&screen, |g| g.island.compact ^= true));
                 l.switch(tr("Show usage chart"), "", gpu.island.usage_chart, gpu_act(&screen, |g| g.island.usage_chart ^= true));
                 l.switch(tr("Show temperature"), "", gpu.island.temp, gpu_act(&screen, |g| g.island.temp ^= true));
                 l.switch(tr("Show memory"), "", gpu.island.memory, gpu_act(&screen, |g| g.island.memory ^= true));
@@ -700,6 +706,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Memory"));
             let memory = cfg.memory_for(&screen);
             if island {
+                l.switch(tr("Compact two lines"), tr("Smaller text in two lines; charts half as wide"), memory.island.compact, memory_act(&screen, |m| m.island.compact ^= true));
                 l.switch(tr("Show usage chart"), "", memory.island.chart, memory_act(&screen, |m| m.island.chart ^= true));
                 l.switch(tr("Show percentage"), "", memory.island.percent, memory_act(&screen, |m| m.island.percent ^= true));
                 l.switch(tr("Show used memory"), "", memory.island.used, memory_act(&screen, |m| m.island.used ^= true));

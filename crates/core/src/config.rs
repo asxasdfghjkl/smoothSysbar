@@ -241,6 +241,10 @@ pub struct Bar {
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
+    /// Stack the disk readings in two lines of smaller text.
+    pub disk_compact: bool,
+    /// Stack the network readings in two lines of smaller text.
+    pub network_compact: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -296,10 +300,12 @@ pub struct CpuView {
     pub temp_chart: bool,
     pub power: bool,
     pub power_chart: bool,
+    /// On the island, stack the readings in two lines of smaller text and halve the charts.
+    pub compact: bool,
 }
 impl Default for CpuView {
     fn default() -> Self {
-        Self { usage_chart: true, temp: true, temp_chart: true, power: true, power_chart: true }
+        Self { usage_chart: true, temp: true, temp_chart: true, power: true, power_chart: true, compact: false }
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -316,10 +322,12 @@ pub struct GpuView {
     pub memory: bool,
     pub vram: VramShow,
     pub power: bool,
+    /// On the island, stack the readings in two lines of smaller text and halve the chart.
+    pub compact: bool,
 }
 impl Default for GpuView {
     fn default() -> Self {
-        Self { usage_chart: true, temp: true, memory: true, vram: VramShow::UsedTotal, power: true }
+        Self { usage_chart: true, temp: true, memory: true, vram: VramShow::UsedTotal, power: true, compact: false }
     }
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -335,10 +343,12 @@ pub struct MemoryIslandView {
     pub percent: bool,
     pub used: bool,
     pub total: bool,
+    /// Stack the readings in two lines of smaller text and halve the chart.
+    pub compact: bool,
 }
 impl Default for MemoryIslandView {
     fn default() -> Self {
-        Self { chart: true, percent: true, used: true, total: false }
+        Self { chart: true, percent: true, used: true, total: false, compact: false }
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -601,6 +611,8 @@ impl Default for Bar {
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
+            disk_compact: false,
+            network_compact: false,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
@@ -741,7 +753,7 @@ impl Config {
         if let Some(raw) = t.get("cpu").and_then(|v| v.as_table()) {
             if !raw.contains_key("island") && !raw.contains_key("panel") {
                 let flag = |key: &str| raw.get(key).and_then(|v| v.as_bool()).unwrap_or(true);
-                let old = CpuView { usage_chart: flag("chart"), temp: flag("temp"), temp_chart: flag("temp_chart"), power: flag("power"), power_chart: flag("power_chart") };
+                let old = CpuView { usage_chart: flag("chart"), temp: flag("temp"), temp_chart: flag("temp_chart"), power: flag("power"), power_chart: flag("power_chart"), ..CpuView::default() };
                 c.cpu = CpuCfg { island: old.clone(), panel: old };
             }
         }
