@@ -342,7 +342,7 @@ fn detail(st: &State, monitor: isize, i: Island) -> String {
                 parts.join(", ")
             })
         }
-        Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
+        Island::Network => format!("{} {}, {} {}", tr("Upload"), speed(s.up), tr("Download"), speed(s.down)),
         Island::Ai => {
             let ai = st.ai_at(monitor);
             let all: Vec<_> = on_bar(st, monitor).into_iter().map(|(p, w)| format!("{} {}", bar_name(ai, p, &w), percent(ai.shown(w.used / 100.0)))).collect();
@@ -789,7 +789,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             let (size, weight) = if compact { (11.5, 600) } else { (13.0, 600) };
             let mut items: Vec<Item> = vec![];
             for (glyph, show, value, kind, col) in
-                [('↓', view.down, st.stats.down, Spark::NetDown(st.stats.down as f32), c.accent), ('↑', view.up, st.stats.up, Spark::NetUp(st.stats.up as f32), c.good)]
+                [('↑', view.up, st.stats.up, Spark::NetUp(st.stats.up as f32), c.good), ('↓', view.down, st.stats.down, Spark::NetDown(st.stats.down as f32), c.accent)]
             {
                 if show == MeterShow::Off {
                     continue;

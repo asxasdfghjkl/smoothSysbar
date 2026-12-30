@@ -233,11 +233,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 ui.right(&speed(peak as f64), rect(r.x, r.y + 5.0, r.w - 10.0, 14.0), 10.5, 400, c.faint);
             }
             let mut cards: Vec<(&str, f64, smooth_core::color::Color)> = vec![];
-            if view.down.number() {
-                cards.push((tr("Download"), st.stats.down, c.accent));
-            }
             if view.up.number() {
                 cards.push((tr("Upload"), st.stats.up, c.good));
+            }
+            if view.down.number() {
+                cards.push((tr("Download"), st.stats.down, c.accent));
             }
             if !cards.is_empty() {
                 for (r, (l, v, col)) in a.columns(cards.len(), 10.0).into_iter().zip(cards) {

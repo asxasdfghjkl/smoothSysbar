@@ -742,12 +742,12 @@ fn rows(l: &mut List, p: Page) {
             let network = cfg.network_for(&screen);
             if island {
                 l.switch(tr("Compact network island"), tr("Smaller text in two lines; charts half as wide"), network.island.compact, network_act(&screen, |n| n.island.compact ^= true));
-                l.pick(tr("Download"), "", &meter_picks(&screen, network.island.down, |c, k, v| c.network_for_mut(k).island.down = v));
                 l.pick(tr("Upload"), "", &meter_picks(&screen, network.island.up, |c, k, v| c.network_for_mut(k).island.up = v));
+                l.pick(tr("Download"), "", &meter_picks(&screen, network.island.down, |c, k, v| c.network_for_mut(k).island.down = v));
             }
             if panel {
-                l.pick(tr("Download"), "", &meter_picks(&screen, network.panel.down, |c, k, v| c.network_for_mut(k).panel.down = v));
                 l.pick(tr("Upload"), "", &meter_picks(&screen, network.panel.up, |c, k, v| c.network_for_mut(k).panel.up = v));
+                l.pick(tr("Download"), "", &meter_picks(&screen, network.panel.down, |c, k, v| c.network_for_mut(k).panel.down = v));
             }
         }
         Page::Keys => {
