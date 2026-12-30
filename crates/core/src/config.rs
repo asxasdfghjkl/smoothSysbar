@@ -1224,6 +1224,8 @@ per_screen!(
 fn repair_bar(bar: &mut Bar) {
     let mut seen = std::collections::HashSet::new();
     bar.order.retain(|i| seen.insert(*i));
+    let mut seen = std::collections::HashSet::new();
+    bar.hidden_apps.retain(|id| !id.is_empty() && seen.insert(id.clone()));
     // Pinned tray icons only make sense while the System tray island is on the bar.
     if !bar.order.contains(&Island::Tray) {
         bar.tray_pins.clear();
@@ -1481,6 +1483,12 @@ edge = "bottom"
         assert!(!c.profiles.items["Copy"].bar.labels);
         assert!(!c.overwrite_profile_of("\\\\.\\DISPLAY1", "Missing"));
         assert!(!c.save_profile_of("\\\\.\\DISPLAY1", " "));
+    }
+    #[test]
+    fn hidden_apps_are_kept_once() {
+        let mut bar = Bar { hidden_apps: vec!["a".into(), "b".into(), "a".into(), "".into()], ..Bar::default() };
+        repair_bar(&mut bar);
+        assert_eq!(bar.hidden_apps, ["a", "b"]);
     }
     #[test]
     fn tray_pins_belong_to_the_tray_island() {

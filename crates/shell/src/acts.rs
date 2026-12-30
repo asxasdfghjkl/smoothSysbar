@@ -25,6 +25,25 @@ pub struct At {
     pub y: f32,
 }
 
+/// Pin an app to a bar and stop hiding it.
+fn pin_app(bar: &mut smooth_core::config::Bar, id: String, taskbar_pins: &[String]) {
+    let pins = bar.pins.get_or_insert_with(|| taskbar_pins.to_vec());
+    if !pins.contains(&id) {
+        pins.push(id.clone());
+    }
+    bar.hidden_apps.retain(|h| h != &id);
+}
+
+/// Hide an app from a bar, also taking away an explicit pin.
+fn hide_app(bar: &mut smooth_core::config::Bar, id: String) {
+    if let Some(pins) = &mut bar.pins {
+        pins.retain(|p| p != &id);
+    }
+    if !bar.hidden_apps.contains(&id) {
+        bar.hidden_apps.push(id);
+    }
+}
+
 impl App {
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
@@ -65,14 +84,13 @@ impl App {
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
                 let screen = self.screen_key(at.monitor);
-                let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
-                let mut v = bar.pins.as_deref().unwrap_or(&self.st.taskbar_pins).to_vec();
-                if !v.contains(&id) {
-                    v.push(id);
-                }
-                self.set(move |c| match &screen {
-                    Some(k) => c.bar_for_mut(k).pins = Some(v),
-                    None => c.bar.pins = Some(v),
+                let taskbar_pins = self.st.taskbar_pins.clone();
+                self.set(move |c| {
+                    let bar = match &screen {
+                        Some(k) => c.bar_for_mut(k),
+                        None => &mut c.bar,
+                    };
+                    pin_app(bar, id, &taskbar_pins);
                 });
             }
             Act::Unpin(id) => {
@@ -155,9 +173,12 @@ impl App {
             }
             Act::HideApp(id) => {
                 let screen = self.screen_key(at.monitor);
-                self.set(move |c| match &screen {
-                    Some(k) => c.bar_for_mut(k).hidden_apps.push(id),
-                    None => c.bar.hidden_apps.push(id),
+                self.set(move |c| {
+                    let bar = match &screen {
+                        Some(k) => c.bar_for_mut(k),
+                        None => &mut c.bar,
+                    };
+                    hide_app(bar, id);
                 });
             }
             Act::ChooseIcon(id) => {
@@ -980,5 +1001,31 @@ impl App {
         self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
         self.st.own.retain(|e| e.start > old);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_core::config::Bar;
+    #[test]
+    fn pinning_shows_a_hidden_app_and_hiding_unpins_it() {
+        let taskbar = vec!["taskbar".to_string()];
+        let mut bar = Bar::default();
+        hide_app(&mut bar, "app".into());
+        hide_app(&mut bar, "app".into());
+        assert_eq!(bar.hidden_apps, ["app"]);
+        pin_app(&mut bar, "app".into(), &taskbar);
+        assert_eq!(bar.pins, Some(vec!["taskbar".to_string(), "app".to_string()]));
+        assert!(bar.hidden_apps.is_empty());
+        pin_app(&mut bar, "app".into(), &taskbar);
+        assert_eq!(bar.pins.as_ref().unwrap().len(), 2, "no duplicate pin");
+        hide_app(&mut bar, "app".into());
+        assert_eq!(bar.pins, Some(vec!["taskbar".to_string()]));
+        assert_eq!(bar.hidden_apps, ["app"]);
+        bar.pins = None;
+        hide_app(&mut bar, "taskbar".into());
+        assert_eq!(bar.pins, None, "an inherited taskbar pin stays inherited");
+        assert_eq!(bar.hidden_apps, ["app", "taskbar"]);
     }
 }
