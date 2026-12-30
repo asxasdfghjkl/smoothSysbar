@@ -727,6 +727,12 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     f.gap(if battery.hide_names || name.is_empty() { 5.0 } else { 6.0 });
                     if !battery.hide_names && !name.is_empty() {
                         f.text(name, 13.0, 600, col);
+                        if !d.config.is_empty() {
+                            f.gap(5.0);
+                            f.text("·", 12.0, 400, c.faint);
+                            f.gap(5.0);
+                            f.text(&d.config, 12.0, 400, c.dim);
+                        }
                         f.gap(6.0);
                     }
                     if d.charging {

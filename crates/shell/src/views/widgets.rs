@@ -1066,6 +1066,9 @@ fn hub_row(ui: &mut Ui, r: Rect, d: &HubDevice) {
     if !conn.is_empty() {
         parts.push(conn.to_string());
     }
+    if !d.config.is_empty() {
+        parts.push(d.config.clone());
+    }
     if d.charging {
         parts.push(tr("Charging").to_string());
     }
@@ -1220,6 +1223,7 @@ mod tests {
             approx: String::new(),
             updated_at: 0,
             low_battery: -1,
+            config: String::new(),
         };
         assert_eq!(hub_name(&st, 1, &d), "Mouse");
         st.cfg.battery.names.insert("d".into(), " ".into());

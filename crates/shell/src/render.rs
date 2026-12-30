@@ -612,13 +612,16 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         approx: String::new(),
         updated_at: st.now * 1000 - 40_000,
         low_battery: low,
+        config: String::new(),
     };
+    let mut rap = hub("rapoo:1462", "Rapoo VT3 V2", Some(18), false, true, "mouse", "wireless24", 20);
+    rap.config = "办公模式".into();
     st.hub = Some(HubSnapshot {
         version: 1,
         generated_at: st.now * 1000,
         devices: vec![
             hub("logitech:0AC4:FF", "Logitech G535", Some(82), true, true, "headset", "wireless24", 50),
-            hub("rapoo:1462", "Rapoo VT3 V2", Some(18), false, true, "mouse", "wireless24", 20),
+            rap,
             hub("flydigi:2401", "Vader 5 Pro", Some(70), false, true, "gamepad", "wired", 20),
             hub("tsg908:026F", "Taidu TSG908", None, false, false, "mouse", "wireless24", 20),
         ],

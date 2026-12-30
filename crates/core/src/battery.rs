@@ -22,6 +22,8 @@ pub struct Device {
     pub updated_at: i64,
     /// Alert threshold; -1 disables it.
     pub low_battery: i32,
+    /// Active onboard configuration/profile name; empty when the device has none.
+    pub config: String,
 }
 
 impl Device {
@@ -84,6 +86,7 @@ pub fn parse(text: &str) -> Option<Snapshot> {
         if d.name.trim().is_empty() {
             d.name = d.id.clone();
         }
+        d.config = d.config.trim().to_string();
     }
     Some(s)
 }
@@ -95,8 +98,8 @@ mod tests {
     fn reads_a_snapshot() {
         let s = parse(
             r#"{"version":1,"generatedAt":1000,"devices":[
-                {"id":"logitech:0AC4:FF","name":"G535","level":150,"charging":true,"online":true,"kind":"headset","source":"logitech","connection":"wireless24","updatedAt":900,"lowBattery":50},
-                {"id":"rapoo:1","name":"","level":20,"charging":false,"online":true,"kind":"mouse","source":"rapoo","connection":"wireless24","lowBattery":30},
+                {"id":"logitech:0AC4:FF","name":"G535","level":150,"charging":true,"online":true,"kind":"headset","source":"logitech","connection":"wireless24","updatedAt":900,"lowBattery":50,"config":""},
+                {"id":"rapoo:1","name":"","level":20,"charging":false,"online":true,"kind":"mouse","source":"rapoo","connection":"wireless24","lowBattery":30,"config":" 办公模式 "},
                 {"id":"tsg:2","name":"Mouse","level":80,"charging":false,"online":false,"lowBattery":20}
             ]}"#,
         )
@@ -108,6 +111,15 @@ mod tests {
         assert!(s.devices[1].low());
         assert!(!s.devices[2].low());
         assert_eq!(s.devices[2].reading(), None);
+        assert_eq!(s.devices[0].config, "");
+        assert_eq!(s.devices[1].config, "办公模式");
+        assert_eq!(s.devices[2].config, "");
+    }
+    #[test]
+    fn config_is_trimmed_and_missing_config_is_empty() {
+        let s = parse(r#"{"version":1,"devices":[{"id":"a","config":"   "},{"id":"b"}]}"#).unwrap();
+        assert_eq!(s.devices[0].config, "");
+        assert_eq!(s.devices[1].config, "");
     }
     #[test]
     fn no_answer_is_none() {
