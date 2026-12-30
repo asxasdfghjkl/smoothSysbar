@@ -205,35 +205,40 @@ fn row(f: &mut Flow, items: &[Item], gap: f32, spark_gap: f32) {
     });
 }
 /// Compact resource values: each value is a block of small text and/or a half-width chart,
-/// laid left to right and zigzagged between the upper and lower rows.
-fn zigzag(f: &mut Flow, items: &[Item], gap: f32, spark_gap: f32) {
+/// split evenly over two parallel rows, each flowing left to right.
+fn two_rows(f: &mut Flow, items: &[Item], gap: f32, spark_gap: f32) {
     if items.is_empty() {
         return;
     }
-    let widths: Vec<f32> = items.iter().map(|i| i.width(f.sh, spark_gap)).collect();
-    let w = widths.iter().sum::<f32>() + gap * (items.len() - 1) as f32;
+    let split = items.len().div_ceil(2);
+    let rows = [&items[..split], &items[split..]];
+    let widths: Vec<Vec<f32>> = rows.iter().map(|row| row.iter().map(|i| i.width(f.sh, spark_gap)).collect()).collect();
+    let row_w = |ws: &[f32]| ws.iter().sum::<f32>() + gap * ws.len().saturating_sub(1) as f32;
+    let w = row_w(&widths[0]).max(row_w(&widths[1]));
     let single = items.len() == 1;
     f.add(w, |ui, r| {
-        let mut x = r.x;
-        for (index, (item, iw)) in items.iter().zip(&widths).enumerate() {
+        for (ri, row) in rows.iter().enumerate() {
             let (ty, cy) = if single {
                 (11.5, 13.5)
-            } else if index % 2 == 0 {
+            } else if ri == 0 {
                 (2.0, 4.0)
             } else {
                 (21.0, 23.0)
             };
-            let mut rx = x;
-            for run in &item.runs {
-                let rw = run.width(ui.p.shared());
-                ui.text(&run.text, rect(rx, r.y + ty, rw, 17.0), run.size, run.weight, run.color);
-                rx += rw;
+            let mut x = r.x;
+            for (item, iw) in row.iter().zip(&widths[ri]) {
+                let mut rx = x;
+                for run in &item.runs {
+                    let rw = run.width(ui.p.shared());
+                    ui.text(&run.text, rect(rx, r.y + ty, rw, 17.0), run.size, run.weight, run.color);
+                    rx += rw;
+                }
+                if let Some((kind, col, cw)) = item.spark {
+                    let cx = rx + if item.runs.is_empty() { 0.0 } else { spark_gap };
+                    draw_spark(ui.p, rect(cx, r.y + cy, cw, 13.0), ui.st, kind, col);
+                }
+                x += iw + gap;
             }
-            if let Some((kind, col, cw)) = item.spark {
-                let cx = rx + if item.runs.is_empty() { 0.0 } else { spark_gap };
-                draw_spark(ui.p, rect(cx, r.y + cy, cw, 13.0), ui.st, kind, col);
-            }
-            x += iw + gap;
         }
     });
 }
@@ -642,7 +647,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             if !items.is_empty() {
                 f.gap(8.0);
                 if compact {
-                    zigzag(f, &items, 8.0, 4.0);
+                    two_rows(f, &items, 8.0, 4.0);
                 } else {
                     row(f, &items, 10.0, 6.0);
                 }
@@ -685,7 +690,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             if !items.is_empty() {
                 f.gap(7.0);
                 if compact {
-                    zigzag(f, &items, 8.0, 4.0);
+                    two_rows(f, &items, 8.0, 4.0);
                 } else {
                     row(f, &items, 10.0, 6.0);
                 }
@@ -735,7 +740,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                 if !items.is_empty() {
                     f.gap(7.0);
                     if compact {
-                        zigzag(f, &items, 8.0, 4.0);
+                        two_rows(f, &items, 8.0, 4.0);
                     } else {
                         row(f, &items, 10.0, 6.0);
                     }
@@ -772,7 +777,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
             if !items.is_empty() {
                 f.gap(8.0);
                 if compact {
-                    zigzag(f, &items, 8.0, 4.0);
+                    two_rows(f, &items, 8.0, 4.0);
                 } else {
                     row(f, &items, 10.0, 6.0);
                 }
@@ -798,7 +803,7 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                 items.push(Item { runs, spark });
             }
             if compact {
-                zigzag(f, &items, 8.0, 4.0);
+                two_rows(f, &items, 8.0, 4.0);
             } else {
                 row(f, &items, 10.0, 6.0);
             }
