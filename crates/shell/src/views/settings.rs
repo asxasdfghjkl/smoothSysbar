@@ -403,7 +403,7 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "繁體中文" => Lang::Zh));
+            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "繁體中文" => Lang::Zh));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
@@ -427,7 +427,7 @@ fn rows(l: &mut List, p: Page) {
                     Edge::Bottom => tr("Bottom"),
                     Edge::Top => tr("Top"),
                 };
-                let sub = format!("{} · {}", edge, plural(p.bar.order.len() as u64, "island", "islands", ["wyspa", "wyspy", "wysp"], "個島嶼"));
+                let sub = format!("{} · {}", edge, plural(p.bar.order.len() as u64, "island", "islands", "個島嶼"));
                 l.buttons(name, &sub, &[(tr("Apply"), Act::ApplyProfile(name.clone())), (tr("Overwrite"), Act::OverwriteProfile(name.clone())), (tr("Delete"), Act::DeleteProfile(name.clone()))]);
             }
             l.section(tr("Per-screen profiles"));
@@ -803,7 +803,7 @@ fn rows(l: &mut List, p: Page) {
                 match st.found.t3 {
                     Some(n) => {
                         let sub =
-                            format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"));
+                            format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", "???????"));
                         l.switch("T3 Code", &sub, ai.t3, ai_act(&screen, |a| a.t3 ^= true))
                     }
                     None => {
@@ -823,7 +823,7 @@ fn rows(l: &mut List, p: Page) {
                         } else if n == 0 {
                             tr("No limits in there").to_string()
                         } else {
-                            format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"))
+                            format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", "???????"))
                         };
                         l.switch("OpenCode Go", &sub, ai.opencode, ai_act(&screen, |a| a.opencode ^= true))
                     }
@@ -835,7 +835,7 @@ fn rows(l: &mut List, p: Page) {
                     let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
                     let sub = match st.found.own.get(s) {
                         Some(0) => tr("No limits in there").to_string(),
-                        Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], "???????"),
+                        Some(n) => plural(*n as u64, "account with limits", "accounts with limits", "???????"),
                         None => String::new(),
                     };
                     let gone = s.clone();
@@ -966,7 +966,7 @@ fn rows(l: &mut List, p: Page) {
                 match &st.hub {
                     Some(s) => {
                         let n = s.ordered(&battery.hidden).len() as u64;
-                        let sub = plural(n, "device", "devices", ["urz?dzenie", "urz?dzenia", "urz?dze?"], "???");
+                        let sub = plural(n, "device", "devices", "???");
                         l.row(tr("Battery Hub is running"), &sub, 0.0);
                     }
                     None => {

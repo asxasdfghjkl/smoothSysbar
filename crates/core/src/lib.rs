@@ -27,3 +27,9 @@ pub use smooth_shapes::{color, geom, rect, Rect};
 
 /// The one place the product name lives.
 pub const APP: &str = "Smooth";
+/// Own data folder under `%LOCALAPPDATA%`, kept apart from the original Smooth.
+pub const DATA_DIR: &str = "SmoothSysbar";
+/// Own settings file inside [`DATA_DIR`], kept apart from `config.toml`.
+pub const CONFIG_FILE: &str = "smoothSysbar.toml";
+/// Environment variable that overrides the data folder, for tests and portable use.
+pub const HOME_VAR: &str = "SMOOTHSYSBAR_HOME";

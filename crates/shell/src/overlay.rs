@@ -884,7 +884,7 @@ mod tests {
     use super::*;
     #[test]
     fn floating_panels_leave_their_islands_in_place() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, chinese: false, accent: None };
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
@@ -910,7 +910,7 @@ mod tests {
     #[test]
     fn start_does_not_take_over_an_island() {
         // With floating panels on, every panel stays above the bar instead of replacing an island.
-        let st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None });
+        let st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, chinese: false, accent: None });
         for what in [What::Start, What::Home, What::Time, What::Quick(Quick::Main)] {
             assert_eq!(grows_from(&st.cfg.bar, &what), None);
         }

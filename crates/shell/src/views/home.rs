@@ -253,7 +253,7 @@ pub fn ago(st: &State, utc: i64) -> String {
         0..=59 => tr("now").into(),
         60..=3599 => format!("{} min", s / 60),
         3600..=86399 => format!("{} h", s / 3600),
-        _ => smooth_core::i18n::plural((s / 86400) as u64, "day", "days", ["dzień", "dni", "dni"], "天"),
+        _ => smooth_core::i18n::plural((s / 86400) as u64, "day", "days", "天"),
     }
 }
 
@@ -363,7 +363,7 @@ mod tests {
     use super::*;
     #[test]
     fn the_minimum_height_follows_the_screen_instead_of_stopping_at_320() {
-        let st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None });
+        let st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, chinese: false, accent: None });
         let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
         let (_, short) = size(&st, &Home { min_height: 320.0, ..Default::default() }, ctx);
         let (_, taller) = size(&st, &Home { min_height: 500.0, ..Default::default() }, ctx);

@@ -576,7 +576,7 @@ mod tests {
 
     #[test]
     fn groups_include_the_default_pinned_items() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, chinese: false, accent: None };
         let mut st = State::new(Default::default(), look);
         let bar = Bar { pins: Some(vec!["a".into()]), ..Default::default() };
         st.cfg.start.groups = vec![group("Work", &["b"])];
@@ -591,7 +591,7 @@ mod tests {
 
     #[test]
     fn layout_mixes_groups_with_default_pins_and_repairs_old_configs() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, chinese: false, accent: None };
         let mut st = State::new(Default::default(), look);
         let bar = Bar::default();
         st.cfg.start.pins = Some(vec!["a".into(), "b".into()]);
@@ -634,7 +634,7 @@ mod tests {
 
     #[test]
     fn the_panel_keeps_its_height_while_dragging() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, chinese: false, accent: None };
         let mut st = State::new(Default::default(), look);
         let ids: Vec<String> = (0..8).map(|i| format!("a{i}")).collect();
         st.cfg.start.pins = Some(ids.clone());
@@ -648,7 +648,7 @@ mod tests {
 
     #[test]
     fn start_fits_above_the_bar_on_an_upright_screen() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, chinese: false, accent: None };
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 2, w: 900.0, h: 520.0 };
         let (w, h) = size(&st, &st.cfg.bar, ctx);

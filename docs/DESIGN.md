@@ -245,7 +245,7 @@ The dynamic lock island locks the session when a paired Bluetooth phone goes awa
 
 `core/lock.rs` is the state machine. Unlocking, enabling, changing the phone or the radio failing to answer disarms it; the phone must be seen at least once before losing it starts a countdown. While armed, a lost phone starts `absent_secs` (default 45 s); reconnecting cancels it, and the session locks only when the configured idle guard (`idle_secs`, default 30 s, 0 turns it off) is also met. A timed pause (15 min, 1 hour or 4 hours on the panel; runtime only) suppresses locking; if the phone is still absent when it ends, the countdown starts again from the end of the pause. Bluetooth being off on this computer never locks.
 
-The island shows the signal (phone icon colour) and lock state: one click opens the panel after the double-click interval, two clicks toggle the master switch, stored in `[lock].enabled` in `config.toml`. The panel has the status card, the switch and the pause buttons; its gear opens Settings → Dynamic lock for choosing the paired phone, the absence delay and the idle guard. `[lock]` is global and is not part of per-screen profiles.
+The island shows the signal (phone icon colour) and lock state: one click opens the panel after the double-click interval, two clicks toggle the master switch, stored in `[lock].enabled` in `smoothSysbar.toml`. The panel has the status card, the switch and the pause buttons; its gear opens Settings → Dynamic lock for choosing the paired phone, the absence delay and the idle guard. `[lock]` is global and is not part of per-screen profiles.
 
 ## Uninstalling
 
@@ -282,7 +282,7 @@ it signs in by itself, and Smooth never sees a token.
 
 ## Profiles
 
-`config.toml` keeps named profiles in `[profiles]`. A profile is a snapshot of every per-screen section — `bar`, `home`, `weather`, `search`, `cpu`, `gpu`, `memory`, `alerts`, `feeds`, `ai` and `battery` — while `general`, `look`, `games` and the shared Start pins/groups/layout stay global. Older profiles missing the newer sections inherit the top-level current settings when parsed. A monitor can be assigned a profile; its `Overlay` then paints and lays out with that profile's sections, while global app behaviour such as notifications and limit warnings follows the main screen's profile, clipboard stays global, and background fetches collect towns, calendars, GitHub users and AI sources from all profiles. Screen assignments use the monitor's device name
+`smoothSysbar.toml` keeps named profiles in `[profiles]`. A profile is a snapshot of every per-screen section — `bar`, `home`, `weather`, `search`, `cpu`, `gpu`, `memory`, `alerts`, `feeds`, `ai` and `battery` — while `general`, `look`, `games` and the shared Start pins/groups/layout stay global. Older profiles missing the newer sections inherit the top-level current settings when parsed. A monitor can be assigned a profile; its `Overlay` then paints and lays out with that profile's sections, while global app behaviour such as notifications and limit warnings follows the main screen's profile, clipboard stays global, and background fetches collect towns, calendars, GitHub users and AI sources from all profiles. Screen assignments use the monitor's device name
 (`Monitor::key()`), because `HMONITOR` handles change between runs.
 
 Settings edits the screen its panel was opened on (`Ctx::monitor`, matched against `Display.id`), and the header shows that screen and the name of the profile it uses. Every island/panel settings page reads the screen's effective section and changes go through the matching `*_for_mut` accessor (`bar_for_mut`, `home_for_mut`, `weather_for_mut`, `search_for_mut`, `cpu_for_mut`, `gpu_for_mut`, `memory_for_mut`, `alerts_for_mut`, `feeds_for_mut`, `ai_for_mut`, `battery_for_mut`): they edit the assigned profile when there is one, otherwise the current global settings, and are applied and saved at once. Actions from a screen (pins, hidden apps, icons, tray pins, battery icons and names, calendars, AI sources, weather town) follow the same routing. Each screen arranges its bar's app buttons from its own `bar.pins` and `hidden_apps`. On the first start every bar whose `pins` is still `None` (the current settings and each saved profile) copies the Windows taskbar's pins once and saves them in our config; after that only `bar.pins` is used, even when it is an empty list, so changes to the Windows taskbar no longer affect Smooth. Pinning an app also unhides it on that screen, hiding it takes away an explicit pin, and `hidden_apps` is kept deduplicated. "Apply" assigns a profile to the current screen; "Overwrite" and "Save profile" take everything the current screen uses. Start menu alignment is stored in `bar.start_align`, so each screen's profile can use centered or left alignment independently; older files that kept one value under `[search]` migrate it into the global bar and profiles whose bar has no explicit value. The Windows key opens Start on the active window's screen when it has one, falling back to the pointer's screen; the Start panel is kept within the monitor width and clear of the bar.
@@ -305,11 +305,11 @@ Quick settings puts a button for the current output device at the right end of t
 
 ## Files
 
-In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
+In `%LOCALAPPDATA%\SmoothSysbar` (or the folder in `SMOOTHSYSBAR_HOME`):
 
 | | |
 |---|---|
-| `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
+| `smoothSysbar.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `smoothSysbar.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
 | `taskbar.txt` | there only while the taskbar is hidden |
@@ -327,7 +327,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
   `time`, `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
-- `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
+- `SMOOTHSYSBAR_HOME` is the data folder. Two copies with different folders can run at once.
 - `SMOOTH_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `SMOOTH_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
 - `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.
 

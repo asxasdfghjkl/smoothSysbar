@@ -238,6 +238,22 @@ pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
 
+/// Copies our settings out of the original Smooth's folder once, without removing or reading
+/// a plain upstream config. Only files with fork-only sections are taken over.
+fn migrate_old_config() {
+    let new = file(smooth_core::CONFIG_FILE);
+    if new.exists() || std::env::var_os(smooth_core::HOME_VAR).is_some() {
+        return;
+    }
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else { return };
+    let old = PathBuf::from(base).join(smooth_core::APP).join("config.toml");
+    let Ok(text) = std::fs::read_to_string(&old) else { return };
+    if !["[profiles]", "[lock]", "[battery]"].iter().any(|s| text.contains(s)) {
+        return;
+    }
+    let _ = std::fs::copy(&old, &new);
+}
+
 /// Every AI source any profile or the current settings ask for, so one poll can serve them all.
 fn all_sources_ai(c: &Config) -> smooth_core::config::Ai {
     let mut ai = c.ai.clone();
@@ -257,7 +273,8 @@ fn all_sources_ai(c: &Config) -> smooth_core::config::Ai {
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
-        let cfg = Config::load(&file("config.toml"));
+        migrate_old_config();
+        let cfg = Config::load(&file(smooth_core::CONFIG_FILE));
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
@@ -1382,9 +1399,7 @@ impl App {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
         smooth_core::i18n::set(match cfg.general.language {
             Lang::Auto if sys.chinese => smooth_core::i18n::Language::Zh,
-            Lang::Auto if sys.polish => smooth_core::i18n::Language::Pl,
             Lang::Auto | Lang::En => smooth_core::i18n::Language::En,
-            Lang::Pl => smooth_core::i18n::Language::Pl,
             Lang::Zh => smooth_core::i18n::Language::Zh,
         });
         let dark = match cfg.look.theme {
@@ -2478,7 +2493,7 @@ impl App {
         let st = &self.st;
         let mut ok = true;
         if u.config {
-            ok &= st.cfg.save(&file("config.toml")).is_ok();
+            ok &= st.cfg.save(&file(smooth_core::CONFIG_FILE)).is_ok();
         }
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();

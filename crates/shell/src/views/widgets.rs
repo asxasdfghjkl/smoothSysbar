@@ -587,11 +587,7 @@ fn memory_chart_card(ui: &mut Ui, a: &mut Rect, label: &str, values: &[f32], col
 fn share(v: f32) -> String {
     let p = v * 100.0;
     let s = if p < 9.95 { format!("{p:.1}%") } else { format!("{p:.0}%") };
-    if smooth_core::i18n::polish() {
-        s.replace('.', ",")
-    } else {
-        s
-    }
+    s
 }
 fn tray_drawn(st: &State, key: &str) -> Drawn {
     match st.icon(key) {
@@ -820,7 +816,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
     if p.spare > 0 {
         ui.text(
-            &plural(p.spare as u64, "reset left to use", "resets left to use", ["reset do wykorzystania", "resety do wykorzystania", "resetów do wykorzystania"], "次重設可用"),
+            &plural(p.spare as u64, "reset left to use", "resets left to use", "次重設可用"),
             q.cut_top(LINE),
             12.0,
             400,
@@ -1163,7 +1159,7 @@ fn battery(ui: &mut Ui, mut a: Rect) {
         return;
     }
     let n = list.len() as u64;
-    let sub = plural(n, "device", "devices", ["urządzenie", "urządzenia", "urządzeń"], "台裝置");
+    let sub = plural(n, "device", "devices", "台裝置");
     let w = ui.p.measure(&sub, 12.5, 400) + 4.0;
     let mut h = rect(a.x, a.y - 30.0, a.w - 66.0, 24.0);
     ui.right(&sub, h.cut_right(w), 12.5, 400, c.dim);
@@ -1345,7 +1341,7 @@ mod tests {
     use super::*;
 
     fn example() -> State {
-        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None });
+        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, chinese: false, accent: None });
         st.owner.insert(1, "Player".into());
         st.wins.push(Win { hwnd: 1, title: "Other.exe".into(), aumid: "Player.Id".into(), exe: r"C:\Apps\Player.exe".into(), pid: 1, minimized: false, monitor: 1 });
         for (key, app) in [(1, "Other.exe"), (2, "player.EXE")] {
