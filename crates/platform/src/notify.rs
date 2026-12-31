@@ -110,7 +110,19 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                     let _ = l.RemoveNotification(id);
                 }
                 Ok(Cmd::Clear) => {
-                    let _ = l.ClearNotifications();
+                    // ClearNotifications does nothing for apps without identity; remove each notification instead.
+                    match l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) {
+                        Ok(list) => {
+                            for n in &list {
+                                if let Ok(id) = n.Id() {
+                                    let _ = l.RemoveNotification(id);
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            let _ = l.ClearNotifications();
+                        }
+                    }
                 }
                 Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
                 Err(_) => break,
