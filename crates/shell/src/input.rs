@@ -711,10 +711,10 @@ impl App {
         let key = self.screens[n].key.clone();
         let pins: Vec<String> = {
             let bar = self.screens[n].bar_for(&self.st);
-            let pinned = bar.pins.as_deref().unwrap_or(&self.st.taskbar_pins);
+            let pinned = bar.pins.as_deref().unwrap_or(&[]);
             self.st.order.iter().filter(|o| pinned.contains(o)).cloned().collect()
         };
-        let current = self.screens[n].bar_for(&self.st).pins.as_deref().unwrap_or(&self.st.taskbar_pins).to_vec();
+        let current = self.screens[n].bar_for(&self.st).pins.clone().unwrap_or_default();
         if pins != current {
             self.set(|c| c.bar_for_mut(&key).pins = Some(pins));
         }

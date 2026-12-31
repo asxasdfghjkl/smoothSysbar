@@ -18,7 +18,7 @@ macro_rules! choice {
 choice!(Edge { Bottom, Top });
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
-    /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
+    /// main one, elsewhere those with a window there. `Own`: on each those with a window there, plus its own pins.
     AppsOn { Everywhere, MainAndOwn, Own }
 );
 choice!(
@@ -264,7 +264,7 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
-    /// App ids. `None` until the first change: then the taskbar's own pins are used.
+    /// App ids. `None` until the first start copies the Windows taskbar's pins here once.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
@@ -1079,6 +1079,22 @@ impl Config {
         c.repair();
         c
     }
+    /// Give every bar that has never had pins of its own the Windows taskbar's pins once.
+    /// Afterwards `Some`, including an empty list, is the user's own choice and is never overwritten.
+    pub fn seed_pins(&mut self, taskbar: &[String]) -> bool {
+        let mut changed = false;
+        let mut seed = |pins: &mut Option<Vec<String>>| {
+            if pins.is_none() {
+                *pins = Some(taskbar.to_vec());
+                changed = true;
+            }
+        };
+        seed(&mut self.bar.pins);
+        for p in self.profiles.items.values_mut() {
+            seed(&mut p.bar.pins);
+        }
+        changed
+    }
     pub fn repair(&mut self) {
         repair_bar(&mut self.bar);
         repair_home(&mut self.home);
@@ -1483,6 +1499,19 @@ edge = "bottom"
         assert!(!c.profiles.items["Copy"].bar.labels);
         assert!(!c.overwrite_profile_of("\\\\.\\DISPLAY1", "Missing"));
         assert!(!c.save_profile_of("\\\\.\\DISPLAY1", " "));
+    }
+    #[test]
+    fn pins_are_seeded_once_and_owned_afterwards() {
+        let mut c = Config::default();
+        c.profiles.items.insert("A".into(), Profile::default());
+        c.profiles.items.get_mut("A").unwrap().bar.pins = Some(vec![]);
+        assert!(c.seed_pins(&["p1".into(), "p2".into()]));
+        assert_eq!(c.bar.pins, Some(vec!["p1".to_string(), "p2".to_string()]));
+        assert_eq!(c.profiles.items["A"].bar.pins, Some(vec![]), "an explicit empty list is already the user's choice");
+        assert!(!c.seed_pins(&["other".into()]));
+        c.bar.pins = Some(vec![]);
+        assert!(!c.seed_pins(&["other".into()]));
+        assert_eq!(c.bar.pins, Some(vec![]), "clearing all pins does not bring the taskbar's back");
     }
     #[test]
     fn hidden_apps_are_kept_once() {

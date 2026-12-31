@@ -26,8 +26,8 @@ pub struct At {
 }
 
 /// Pin an app to a bar and stop hiding it.
-fn pin_app(bar: &mut smooth_core::config::Bar, id: String, taskbar_pins: &[String]) {
-    let pins = bar.pins.get_or_insert_with(|| taskbar_pins.to_vec());
+fn pin_app(bar: &mut smooth_core::config::Bar, id: String) {
+    let pins = bar.pins.get_or_insert_with(Vec::new);
     if !pins.contains(&id) {
         pins.push(id.clone());
     }
@@ -84,19 +84,18 @@ impl App {
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
                 let screen = self.screen_key(at.monitor);
-                let taskbar_pins = self.st.taskbar_pins.clone();
                 self.set(move |c| {
                     let bar = match &screen {
                         Some(k) => c.bar_for_mut(k),
                         None => &mut c.bar,
                     };
-                    pin_app(bar, id, &taskbar_pins);
+                    pin_app(bar, id);
                 });
             }
             Act::Unpin(id) => {
                 let screen = self.screen_key(at.monitor);
                 let bar = screen.as_deref().map_or(&self.st.cfg.bar, |k| self.st.cfg.bar_for(k));
-                let mut v = bar.pins.as_deref().unwrap_or(&self.st.taskbar_pins).to_vec();
+                let mut v = bar.pins.clone().unwrap_or_default();
                 v.retain(|p| *p != id);
                 self.set(move |c| match &screen {
                     Some(k) => c.bar_for_mut(k).pins = Some(v),
@@ -1010,22 +1009,17 @@ mod tests {
     use smooth_core::config::Bar;
     #[test]
     fn pinning_shows_a_hidden_app_and_hiding_unpins_it() {
-        let taskbar = vec!["taskbar".to_string()];
-        let mut bar = Bar::default();
+        let mut bar = Bar { pins: Some(vec!["keep".into()]), ..Bar::default() };
         hide_app(&mut bar, "app".into());
         hide_app(&mut bar, "app".into());
         assert_eq!(bar.hidden_apps, ["app"]);
-        pin_app(&mut bar, "app".into(), &taskbar);
-        assert_eq!(bar.pins, Some(vec!["taskbar".to_string(), "app".to_string()]));
+        pin_app(&mut bar, "app".into());
+        assert_eq!(bar.pins, Some(vec!["keep".to_string(), "app".to_string()]));
         assert!(bar.hidden_apps.is_empty());
-        pin_app(&mut bar, "app".into(), &taskbar);
+        pin_app(&mut bar, "app".into());
         assert_eq!(bar.pins.as_ref().unwrap().len(), 2, "no duplicate pin");
         hide_app(&mut bar, "app".into());
-        assert_eq!(bar.pins, Some(vec!["taskbar".to_string()]));
+        assert_eq!(bar.pins, Some(vec!["keep".to_string()]));
         assert_eq!(bar.hidden_apps, ["app"]);
-        bar.pins = None;
-        hide_app(&mut bar, "taskbar".into());
-        assert_eq!(bar.pins, None, "an inherited taskbar pin stays inherited");
-        assert_eq!(bar.hidden_apps, ["app", "taskbar"]);
     }
 }

@@ -229,8 +229,6 @@ pub struct App {
     apps_again: Vec<u64>,
     /// About updates, from one run to the next.
     memory: Memory,
-    /// The pins the order of the apps was made for.
-    pins_were: Vec<String>,
     /// Screen whose profile an icon chooser was opened for.
     pub icon_target: Option<String>,
     quit: bool,
@@ -341,7 +339,6 @@ impl App {
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
-            pins_were: vec![],
             icon_target: None,
             quit: false,
         };
@@ -1228,8 +1225,11 @@ impl App {
                 self.say(&tr("{} is uninstalled").replace("{}", &name), "");
             }
             Msg::Pins(v) => {
-                st.taskbar_pins = v.iter().map(|p| p.id.clone()).collect();
+                let ids: Vec<String> = v.iter().map(|p| p.id.clone()).collect();
                 st.shortcuts = v;
+                self.set(move |c| {
+                    c.seed_pins(&ids);
+                });
                 self.mend_pins();
                 self.windows();
             }
@@ -1582,7 +1582,6 @@ impl App {
         let groups: Vec<smooth_core::config::StartGroup> = st.cfg.start.groups.iter().map(|g| smooth_core::config::StartGroup { name: g.name.clone(), items: mend(&g.items) }).collect();
         let layout: Vec<String> =
             st.cfg.start.layout.iter().map(|e| if e.starts_with(crate::views::start::GROUP_MARK) { e.clone() } else { mend(std::slice::from_ref(e)).pop().unwrap_or_else(|| e.clone()) }).collect();
-        st.taskbar_pins = mend(&st.taskbar_pins);
         self.set(|c| {
             c.bar.pins = bar;
             for (name, pins) in bars {
@@ -1617,14 +1616,8 @@ impl App {
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
         let displays: Vec<(isize, smooth_core::config::Bar)> = st.displays.iter().map(|d| (d.id, st.cfg.bar_for(&d.key).clone())).collect();
-        let default_pins = st.cfg.bar.pins.clone().unwrap_or_else(|| st.taskbar_pins.clone());
-        if st.cfg.bar.pins.is_none() && self.pins_were != default_pins {
-            // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
-            // of one's own is in the settings.
-            smooth_core::tasks::pins_first(&mut st.order, &default_pins);
-            self.pins_were.clone_from(&default_pins);
-        }
-        let (tasks, tasks_by_screen) = arrange_tasks(&mut st.order, &default_pins, &displays, &st.taskbar_pins, &pairs);
+        let default_pins = st.cfg.bar.pins.clone().unwrap_or_default();
+        let (tasks, tasks_by_screen) = arrange_tasks(&mut st.order, &default_pins, &displays, &pairs);
         for id in owner.values() {
             if id.contains(":\\") && !st.apps.iter().any(|a| a.id == *id) && !st.names.contains_key(id) {
                 st.names.insert(id.clone(), util::file_stem(id));

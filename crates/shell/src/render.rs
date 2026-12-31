@@ -513,7 +513,10 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let notes = &mut st.apps[6];
     (notes.target, notes.remove) = (r"C:\Program Files\Notes\notes.exe".into(), Remove::Entry(Entry { name: "Notes".into(), ..Default::default() }));
     let ids: Vec<String> = st.apps.iter().map(|a| a.id.clone()).collect();
-    st.taskbar_pins = ids[..5].to_vec();
+    st.cfg.bar.pins = Some(ids[..5].to_vec());
+    if let Some(p) = st.cfg.profiles.items.get_mut("Work") {
+        p.bar.pins = Some(ids[..5].to_vec());
+    }
     st.cfg.start.pins = Some(ids[..3].to_vec());
     st.cfg.start.groups = vec![smooth_core::config::StartGroup { name: "Work".into(), items: ids[3..7].to_vec() }, smooth_core::config::StartGroup { name: "Play".into(), items: ids[7..].to_vec() }];
     st.cfg.start.layout = vec![ids[0].clone(), "group:0".into(), ids[1].clone(), ids[2].clone(), "group:1".into()];

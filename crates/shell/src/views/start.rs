@@ -55,7 +55,7 @@ pub fn groups(st: &State, bar: &Bar) -> Vec<StartGroup> {
     let start = &st.cfg.start;
     let default = match &start.pins {
         Some(p) => p.clone(),
-        None => bar.pins.as_deref().unwrap_or(&st.taskbar_pins).to_vec(),
+        None => bar.pins.clone().unwrap_or_default(),
     };
     let mut out = Vec::with_capacity(1 + start.groups.len());
     out.push(StartGroup { name: String::new(), items: default });
@@ -78,7 +78,7 @@ pub fn layout(st: &State, bar: &Bar) -> Vec<StartSlot> {
     let start = &st.cfg.start;
     let default = match &start.pins {
         Some(p) => p.clone(),
-        None => bar.pins.as_deref().unwrap_or(&st.taskbar_pins).to_vec(),
+        None => bar.pins.clone().unwrap_or_default(),
     };
     let mut out = vec![];
     let mut seen_items = HashSet::new();
@@ -125,7 +125,7 @@ pub fn save_layout(start: &mut StartCfg, slots: &[StartSlot]) {
         .collect();
 }
 
-/// What is pinned in Start: the user's choice, or else the taskbar's pins, across all groups.
+/// What is pinned in Start: the user's choice, or else the bar's pins, across all groups.
 pub fn pinned(st: &State, bar: &Bar) -> Vec<String> {
     groups(st, bar).into_iter().flat_map(|g| g.items).collect()
 }
@@ -578,8 +578,7 @@ mod tests {
     fn groups_include_the_default_pinned_items() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, chinese: false, accent: None };
         let mut st = State::new(Default::default(), look);
-        st.taskbar_pins = vec!["a".into()];
-        let bar = Bar::default();
+        let bar = Bar { pins: Some(vec!["a".into()]), ..Default::default() };
         st.cfg.start.groups = vec![group("Work", &["b"])];
         let gs = groups(&st, &bar);
         assert_eq!(gs[0].items, vec!["a"]);
