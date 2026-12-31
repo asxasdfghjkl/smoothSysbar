@@ -262,6 +262,9 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
         SetWindowRgn(input, Some(CreateRectRgn(0, 0, 0, 0)), false);
         for h in [show, input] {
+            // They cover the whole screen, but are not a program in full screen. Without this mark Windows takes them for one,
+            // turns on "do not disturb" by itself, and notifications arrive without a sound.
+            let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
             let on = BOOL(1);
             use windows::Win32::Graphics::Dwm::*;
             let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
@@ -290,7 +293,10 @@ pub fn visible(h: isize, on: bool) {
 }
 pub fn raise(h: isize) {
     unsafe {
-        let _ = SetWindowPos(hwnd(h), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        // The picture of what is being dragged stays above us. Behind one that is not topmost we would not be either.
+        let top = |w: &HWND| IsWindowVisible(*w).as_bool() && GetWindowLongW(*w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+        let after = FindWindowW(w!("SysDragImage"), None).ok().filter(top).unwrap_or(HWND_TOPMOST);
+        let _ = SetWindowPos(hwnd(h), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
 }
 pub fn destroy(h: isize) {

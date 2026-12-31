@@ -4,21 +4,23 @@
 pub fn lines(xml: &str) -> Vec<String> {
     let mut out = vec![];
     // Buttons and fields come after the visible part.
-    let mut rest = &xml[..xml.find("</visual").unwrap_or(xml.len())];
-    while let Some(i) = rest.find("<text") {
-        rest = &rest[i + 5..];
+    let mut rest = xml;
+    while let Some(i) = rest.find('<') {
+        rest = &rest[i + 1..];
+        if rest.starts_with("/visual") {
+            break;
+        }
+        let Some(tag) = rest.strip_prefix("text") else { continue };
+        rest = tag;
         let Some(end) = end_of_tag(rest) else { break };
         let (tag, after) = (&rest[..end], &rest[end + 1..]);
         rest = after;
         if tag.ends_with('/') || !tag.is_empty() && !tag.starts_with(char::is_whitespace) {
             continue;
         }
-        let Some(n) = after.find("</text") else { break };
-        let words = match after[..n].trim().strip_prefix("<![CDATA[").and_then(|t| t.strip_suffix("]]>")) {
-            Some(t) => t.trim().to_string(),
-            None => plain(&after[..n]).trim().to_string(),
-        };
-        rest = &after[n..];
+        let Some((text, tail)) = text_content(after) else { break };
+        rest = tail;
+        let words = text.trim();
         if !words.is_empty() {
             // However a file ends its lines, XML has only one way.
             out.push(words.replace("\r\n", "\n"));
@@ -26,6 +28,27 @@ pub fn lines(xml: &str) -> Vec<String> {
     }
     out
 }
+/// What a piece of text says, and what follows it. In CDATA everything is meant as it stands, also what looks like a tag.
+fn text_content(mut s: &str) -> Option<(String, &str)> {
+    let mut out = String::new();
+    loop {
+        let (words, tag) = s.split_once('<')?;
+        out.push_str(&plain(words));
+        if let Some(tail) = tag.strip_prefix("/text") {
+            return Some((out, tail));
+        }
+        s = if let Some(comment) = tag.strip_prefix("!--") {
+            comment.split_once("-->")?.1
+        } else if let Some(literal) = tag.strip_prefix("![CDATA[") {
+            let (literal, tail) = literal.split_once("]]>")?;
+            out.push_str(literal);
+            tail
+        } else {
+            &tag[end_of_tag(tag)? + 1..]
+        };
+    }
+}
+
 /// A `>` inside of quotes does not end a tag.
 fn end_of_tag(s: &str) -> Option<usize> {
     let mut quote = None;
@@ -52,7 +75,7 @@ pub fn face(xml: &str) -> Option<Face> {
     let mut rest = xml;
     while let Some(i) = rest.find("<image") {
         rest = &rest[i + 6..];
-        let tag = &rest[..rest.find('>')?];
+        let tag = &rest[..end_of_tag(rest)?];
         if attr(tag, "placement").is_some_and(|p| p.eq_ignore_ascii_case("appLogoOverride")) {
             let path = file(&attr(tag, "src")?)?;
             return Some(Face { path, round: attr(tag, "hint-crop").is_some_and(|c| c.eq_ignore_ascii_case("circle")) });
@@ -71,12 +94,13 @@ pub fn link(xml: &str) -> Option<String> {
     }
     attr(tag, "launch").filter(|l| is_link(l))
 }
-/// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path.
+/// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path. A notification has no reason
+/// either to look through folders of another computer, or to start a troubleshooter that runs what it is told.
 fn is_link(s: &str) -> bool {
     let Some((scheme, _)) = s.split_once(':') else { return false };
     // One letter is a drive.
     let named = scheme.len() > 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-    named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
+    named && !["file", "shell", "search", "search-ms", "ms-msdt"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
 }
 
 fn attr(tag: &str, name: &str) -> Option<String> {
@@ -158,11 +182,20 @@ mod tests {
         }
     }
     #[test]
+    fn literal_tags_do_not_end_a_notification() {
+        let xml = "<visual><text>A &amp; <![CDATA[</text> &amp; </visual>]]> B</text><text>Next</text></visual><text>Action</text>";
+        assert_eq!(lines(xml), ["A & </text> &amp; </visual> B", "Next"]);
+        assert_eq!(lines("<text>One<!-- two --> three</text>"), ["One three"]);
+        assert_eq!(lines("<text>One <b>two</b></text><text>Next</text>"), ["One two", "Next"]);
+        assert!(lines("<text><![CDATA[unfinished</text>").is_empty());
+    }
+    #[test]
     fn finds_who_wrote() {
         let f = |p: &str, round| Some(Face { path: p.into(), round });
         assert_eq!(face(r#"<toast><image placement="hero" src="C:\a.png"/><image placement="appLogoOverride" hint-crop="circle" src="C:\b &amp; c.png"/></toast>"#), f(r"C:\b & c.png", true));
         assert_eq!(face("<image src='file:///C%3A%5CTemp%5Cz%C4%85b.png' placement = 'appLogoOverride'/>"), f(r"C:\Temp\ząb.png", false));
         assert_eq!(face(r#"<image id="1" placement="appLogoOverride" src="C:\Temp/x"/>"#), f(r"C:\Temp\x", false));
+        assert_eq!(face(r#"<image alt="Ola > Jan" placement="appLogoOverride" src="C:\x.png"/>"#), f(r"C:\x.png", false));
     }
     #[test]
     fn finds_where_a_click_leads() {
@@ -187,6 +220,9 @@ mod tests {
             r#"<toast activationType="protocol" launch="\\server\a.exe"/>"#,
             r#"<toast activationType="protocol" launch="File:///C:/Windows/notepad.exe"/>"#,
             r#"<toast activationType="protocol" launch="shell:AppsFolder\x"/>"#,
+            r#"<toast activationType="protocol" launch="search-ms:query=a&amp;crumb=location:\\server\b"/>"#,
+            r#"<toast activationType="protocol" launch="Search:query=a"/>"#,
+            r#"<toast activationType="protocol" launch="ms-msdt:/id PCWDiagnostic"/>"#,
             r#"<toast activationType="protocol" launch=" ms-settings:printers"/>"#,
             r#"<toast activationType="protocol" launch="1a:b"/>"#,
         ] {

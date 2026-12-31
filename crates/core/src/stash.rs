@@ -86,7 +86,8 @@ impl StashItem {
     pub fn link(&self) -> Option<&str> {
         let StashKind::Text(t) = &self.kind else { return None };
         let t = t.trim();
-        ((t.starts_with("https://") || t.starts_with("http://")) && t.len() > 10 && !t.contains(char::is_whitespace)).then_some(t)
+        let web = ["https://", "http://"].iter().any(|s| t.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)));
+        (web && t.len() > 10 && !t.contains(char::is_whitespace)).then_some(t)
     }
     /// The colour, when the text is `#rrggbb` and nothing else.
     pub fn color(&self) -> Option<Color> {
@@ -155,8 +156,9 @@ pub fn is_picture(path: &str) -> bool {
 /// through helpers; for those `keys` counts, the seconds since the keys for a screenshot were pressed.
 pub fn is_shot(program: &str, keys: Option<u64>) -> bool {
     let p = program.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
-    let p = p.strip_suffix(".exe").unwrap_or(&p);
-    const TAKERS: [&str; 16] = [
+    // `snow_shot` in one version, `snowshot` in another.
+    let p = p.strip_suffix(".exe").unwrap_or(&p).replace(['-', '_', ' '], "");
+    const TAKERS: [&str; 18] = [
         "snippingtool",
         "screenclippinghost",
         "screensketch",
@@ -168,6 +170,8 @@ pub fn is_shot(program: &str, keys: Option<u64>) -> bool {
         "snagit",
         "snipaste",
         "pixpin",
+        "snowshot",
+        "sniplite",
         "ksnip",
         "gyazo",
         "monosnap",
@@ -175,7 +179,7 @@ pub fn is_shot(program: &str, keys: Option<u64>) -> bool {
         "winsnap",
     ];
     const HELPERS: [&str; 7] = ["", "explorer", "csrss", "svchost", "dllhost", "shellexperiencehost", "applicationframehost"];
-    TAKERS.iter().any(|t| p.starts_with(t)) || HELPERS.contains(&p) && keys.is_some_and(|s| s <= 60)
+    TAKERS.iter().any(|t| p.starts_with(t)) || HELPERS.contains(&p.as_str()) && keys.is_some_and(|s| s <= 60)
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -362,10 +366,31 @@ mod tests {
         assert!(is_picture(r"C:\a.b\c.PnG") && !is_picture(r"C:\a.png\c") && !is_picture("png"));
     }
     #[test]
+    fn copied_web_links_have_case_insensitive_schemes() {
+        let of = |t: &str| StashItem { id: 1, at: 0, pinned: false, kind: text(t), picture: None };
+        let urls = ["https://Example.com/Path?Q=A", "HTTPS://Example.com/Path?Q=A", "hTtP://Example.com/Path?Q=A"];
+        for url in urls {
+            assert_eq!(of(&format!(" {url} ")).link(), Some(url));
+        }
+        for not_a_link in ["see HTTPS://example.com", "HTTPS://example.com and more", "FTP://example.com/x", "https://", "abcde🌐example.com"] {
+            assert_eq!(of(not_a_link).link(), None);
+        }
+        let mut s = Stash::default();
+        s.push(text("HTTPS://example.com/AbC"), 1, None);
+        s.push(text("an unrelated note"), 2, None);
+        assert_eq!(s.find("link", Sort::All), [1]);
+    }
+    #[test]
     fn screenshots() {
         for (program, keys, is) in [
             (r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch\SnippingTool\SnippingTool.exe", None, true),
             ("ShareX.exe", None, true),
+            // It has changed its name from one version to the next.
+            (r"C:\Program Files\Snow Shot\snowshot.exe", None, true),
+            (r"C:\Program Files\Snow Shot\bin\snow_shot.exe", None, true),
+            ("snow_shot_mini.exe", None, true),
+            ("SnipLite.exe", None, true),
+            ("sniplite_2.0_full.exe", None, true),
             (r"C:\Windows\explorer.exe", Some(3), true),
             ("", Some(60), true),
             ("", Some(61), false),

@@ -56,6 +56,8 @@ pub fn watch(h: isize) {
 
 /// More than this is not something to keep a note of.
 const LONGEST: usize = 200_000;
+/// Nor are more files than this. A part of them would look like all, and long lists take Windows ever longer.
+const MOST_FILES: u32 = 2_000;
 /// The name under which programs leave a picture as a PNG file.
 const PNG: PCWSTR = w!("PNG");
 
@@ -132,10 +134,14 @@ fn read_open() -> Option<Clip> {
     }
 }
 
-/// Paths carried by a drag or a file copy.
+/// Paths carried by a drag or a file copy; none if there are too many.
 pub fn dropped(d: HDROP) -> Vec<String> {
     unsafe {
-        (0..DragQueryFileW(d, u32::MAX, None).min(500))
+        let n = DragQueryFileW(d, u32::MAX, None);
+        if n > MOST_FILES {
+            return vec![];
+        }
+        (0..n)
             .map(|i| {
                 let mut b = vec![0u16; DragQueryFileW(d, i, None) as usize + 1];
                 DragQueryFileW(d, i, Some(&mut b));
@@ -153,7 +159,7 @@ fn dib(b: &[u8]) -> Option<Pixels> {
         }
         let h = std::ptr::read_unaligned(b.as_ptr() as *const BITMAPINFOHEADER);
         let (w, rows) = (h.biWidth, h.biHeight.unsigned_abs());
-        if h.biSize < 40 || w <= 0 || rows == 0 || w > 20_000 || rows > 20_000 || !matches!(h.biBitCount, 8 | 16 | 24 | 32) {
+        if h.biSize < 40 || w <= 0 || rows == 0 || w > 20_000 || rows > 20_000 || w as usize * rows as usize > crate::image::MOST_PIXELS || !matches!(h.biBitCount, 8 | 16 | 24 | 32) {
             return None;
         }
         let colors = if h.biBitCount <= 8 {
@@ -174,8 +180,9 @@ fn dib(b: &[u8]) -> Option<Pixels> {
         let dc = GetDC(None);
         let bmp = CreateDIBitmap(dc, Some(&h), CBM_INIT as u32, Some(b.as_ptr().add(start) as _), Some(b.as_ptr() as *const BITMAPINFO), DIB_RGB_COLORS);
         ReleaseDC(None, dc);
-        let mut p = crate::image::from_hbitmap(bmp)?;
+        let p = crate::image::from_hbitmap(bmp);
         let _ = DeleteObject(bmp.into());
+        let mut p = p?;
         p.bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|q| q[3] = 255);
         Some(p)
     }
@@ -199,11 +206,17 @@ fn put(format: u32, data: &[u8]) -> bool {
         let Ok(g) = GlobalAlloc(GMEM_MOVEABLE, data.len()) else { return false };
         let p = GlobalLock(g) as *mut u8;
         if p.is_null() {
+            let _ = GlobalFree(Some(g));
             return false;
         }
         std::ptr::copy_nonoverlapping(data.as_ptr(), p, data.len());
         let _ = GlobalUnlock(g);
-        SetClipboardData(format, Some(HANDLE(g.0))).is_ok()
+        if SetClipboardData(format, Some(HANDLE(g.0))).is_ok() {
+            true
+        } else {
+            let _ = GlobalFree(Some(g));
+            false
+        }
     }
 }
 pub fn write(owner: isize, c: &Clip) -> bool {
@@ -242,5 +255,26 @@ mod tests {
         let want = [[255, 255, 255, 255], [127, 127, 255, 255], [255, 0, 0, 255]];
         assert_eq!((back.w, back.h), (3, 2));
         assert_eq!(back.bgra, want.into_iter().chain([[0, 0, 0, 255]; 3]).flatten().collect::<Vec<u8>>());
+    }
+    #[test]
+    fn many_files_are_kept_whole_or_not_at_all() {
+        let kept = |n: u32| {
+            let paths: Vec<String> = (0..n).map(|i| format!(r"C:\Trip\{i}.jpg")).collect();
+            // DROPFILES, as in `write`.
+            let mut b = vec![0u8; 20];
+            b[0] = 20;
+            b[16] = 1;
+            b.extend(paths.iter().flat_map(|p| p.encode_utf16().chain([0])).chain([0]).flat_map(u16::to_le_bytes));
+            unsafe {
+                let g = GlobalAlloc(GMEM_FIXED, b.len()).unwrap();
+                std::ptr::copy_nonoverlapping(b.as_ptr(), g.0 as *mut u8, b.len());
+                let v = dropped(HDROP(g.0));
+                let _ = GlobalFree(Some(g));
+                (v == paths, v.len())
+            }
+        };
+        assert_eq!(kept(800), (true, 800));
+        assert_eq!(kept(MOST_FILES), (true, 2000));
+        assert_eq!(kept(MOST_FILES + 1), (false, 0));
     }
 }

@@ -3,7 +3,11 @@ use crate::date::Date;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Files that were there but could be neither read nor moved out of the way.
+static UNREAD: Mutex<Vec<PathBuf>> = Mutex::new(vec![]);
 
 /// The text of a file, or `None` if there is no such file. What the program cannot read it would
 /// replace with the next save, so a file that is busy is tried again, and one that is not proper
@@ -14,8 +18,14 @@ pub fn read(path: &Path) -> Option<String> {
         match std::fs::read(path) {
             Ok(b) => {
                 if let Some(b) = b.strip_prefix(&[0xff, 0xfe]) {
-                    // What Notepad calls Unicode.
-                    return Some(String::from_utf16_lossy(&b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>()));
+                    // What Notepad calls Unicode. Keep the original before any lossy recovery, as for UTF-8.
+                    let (pairs, tail) = b.as_chunks::<2>();
+                    let units: Vec<_> = pairs.iter().map(|c| u16::from_le_bytes(*c)).collect();
+                    let text = String::from_utf16(&units);
+                    if !tail.is_empty() || text.is_err() {
+                        let _ = std::fs::copy(path, path.with_extension("bad"));
+                    }
+                    return Some(text.unwrap_or_else(|_| String::from_utf16_lossy(&units)));
                 }
                 let b = b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&b);
                 if std::str::from_utf8(b).is_err() {
@@ -27,7 +37,10 @@ pub fn read(path: &Path) -> Option<String> {
             Err(_) => {}
         }
     }
-    let _ = std::fs::rename(path, path.with_extension("bad"));
+    // Whoever holds it from being read mostly holds it from being moved as well. Then that is left for the next save.
+    if std::fs::rename(path, path.with_extension("bad")).is_err() {
+        UNREAD.lock().unwrap().push(path.into());
+    }
     None
 }
 
@@ -54,6 +67,13 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     // Or a power cut could leave the new name with nothing behind it.
     f.sync_all()?;
     drop(f);
+    let mut unread = UNREAD.lock().unwrap();
+    if unread.iter().any(|p| p == path) {
+        match std::fs::rename(path, path.with_extension("bad")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => unread.retain(|p| p != path),
+        }
+    }
     std::fs::rename(&tmp, path)
 }
 
@@ -135,6 +155,25 @@ mod tests {
         let _ = std::fs::remove_file(p.with_extension("bad"));
     }
     #[test]
+    #[cfg(windows)]
+    fn a_busy_file_is_not_replaced() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let p = std::env::temp_dir().join(format!("smooth-busy-{}.json", std::process::id()));
+        let bad = p.with_extension("bad");
+        std::fs::write(&p, "[1,2,3]").unwrap();
+        // As a backup or a virus scanner may hold it: nobody else can read it or move it.
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&p).unwrap();
+        assert!(load::<Vec<i32>>(&p).is_empty());
+        assert!(save(&p, &vec![4]).is_err() && !bad.exists());
+        drop(held);
+        save(&p, &vec![4]).unwrap();
+        assert_eq!((std::fs::read_to_string(&bad).unwrap().as_str(), load::<Vec<i32>>(&p)), ("[1,2,3]", vec![4]));
+        // Only once: from here on it is our own.
+        save(&p, &vec![5]).unwrap();
+        assert_eq!(std::fs::read_to_string(&bad).unwrap(), "[1,2,3]");
+        let _ = (std::fs::remove_file(&p), std::fs::remove_file(&bad), std::fs::remove_file(p.with_extension("tmp")));
+    }
+    #[test]
     fn reads_what_editors_write() {
         let p = std::env::temp_dir().join(format!("smooth-read-{}.txt", std::process::id()));
         let bad = p.with_extension("bad");
@@ -145,6 +184,36 @@ mod tests {
         }
         let _ = std::fs::remove_file(&p);
         let _ = std::fs::remove_file(&bad);
+    }
+    fn utf16(units: &[u16]) -> Vec<u8> {
+        let mut bytes = vec![0xff, 0xfe];
+        bytes.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+        bytes
+    }
+    #[test]
+    fn odd_utf16_byte_is_kept_before_the_next_save() {
+        let p = std::env::temp_dir().join(format!("smooth-odd-utf16-{}.json", std::process::id()));
+        let bad = p.with_extension("bad");
+        let mut bytes = utf16(&"[1,2]".encode_utf16().collect::<Vec<_>>());
+        bytes.push(0xff);
+        std::fs::write(&p, &bytes).unwrap();
+        assert_eq!(load::<Vec<i32>>(&p), [1, 2]);
+        save(&p, &vec![3]).unwrap();
+        assert_eq!(std::fs::read(&bad).unwrap(), bytes);
+        std::fs::remove_file(p).unwrap();
+        std::fs::remove_file(bad).unwrap();
+    }
+    #[test]
+    fn unpaired_utf16_surrogate_is_kept_before_the_next_save() {
+        let p = std::env::temp_dir().join(format!("smooth-surrogate-utf16-{}.json", std::process::id()));
+        let bad = p.with_extension("bad");
+        let bytes = utf16(&[b'[' as u16, b'"' as u16, 0xd800, b'"' as u16, b']' as u16]);
+        std::fs::write(&p, &bytes).unwrap();
+        assert_eq!(load::<Vec<String>>(&p), ["\u{fffd}"]);
+        save(&p, &vec!["kept"]).unwrap();
+        assert_eq!(std::fs::read(&bad).unwrap(), bytes);
+        std::fs::remove_file(p).unwrap();
+        std::fs::remove_file(bad).unwrap();
     }
     #[test]
     fn screen_time() {

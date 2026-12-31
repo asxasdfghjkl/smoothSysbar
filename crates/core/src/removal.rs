@@ -143,9 +143,19 @@ pub fn split(line: &str, exists: impl Fn(&str) -> bool) -> (String, String) {
 }
 /// Windows Installer writes down how to change a program. This is how to remove it.
 pub fn msi(line: &str) -> String {
-    let low = line.to_lowercase();
-    match low.find("msiexec").and(low.find("/i{")) {
-        Some(i) => format!("{}/X{}", &line[..i], &line[i + 2..]),
+    let line = line.trim();
+    let (program, args) = split(line, |_| true);
+    let name = program.rsplit('\\').next().unwrap_or_default();
+    if !["msiexec", "msiexec.exe"].iter().any(|n| name.eq_ignore_ascii_case(n)) {
+        return line.to_string();
+    }
+    // `/I{…}`, `/i {…}` and `/I "{…}"` are all the same to it.
+    let install = |i: &usize| {
+        let product = args.get(*i..*i + 2).filter(|s| s.eq_ignore_ascii_case("/i")).map(|_| args[*i + 2..].trim_start_matches([' ', '"']));
+        product.is_some_and(|p| p.starts_with('{')) && (*i == 0 || args[..*i].ends_with(' '))
+    };
+    match (0..args.len()).find(install) {
+        Some(i) => format!("{}{}/X{}", &line[..line.len() - args.len()], &args[..i], &args[i + 2..]),
         None => line.to_string(),
     }
 }
@@ -223,6 +233,14 @@ mod tests {
         assert_eq!(msi("MsiExec.exe /I{AB}"), "MsiExec.exe /X{AB}");
         assert_eq!(msi("MsiExec.exe /X{AB}"), "MsiExec.exe /X{AB}");
         assert_eq!(msi(r"C:\a.exe /i{AB}"), r"C:\a.exe /i{AB}");
+        assert_eq!(msi(r"C:\İ\MsiExec.exe /I{AB}"), r"C:\İ\MsiExec.exe /X{AB}");
+        assert_eq!(msi(r"C:\İİ\MsiExec.exe /I{Я}"), r"C:\İİ\MsiExec.exe /X{Я}");
+        assert_eq!(msi("MsiExec.exe /I {AB}"), "MsiExec.exe /X {AB}");
+        assert_eq!(msi("msiexec /qb /i \"{AB}\" /norestart"), "msiexec /qb /X \"{AB}\" /norestart");
+        assert_eq!(msi(r#""C:\Program Files\msiexec.exe" /I {AB}"#), r#""C:\Program Files\msiexec.exe" /X {AB}"#);
+        for other in [r"C:\Tools\msiexec-helper.exe /I{AB}", r#"helper.exe "MsiExec.exe" /I{AB}"#, r"MsiExec.exe /L*v C:\Logs\/I{AB}.log", r"MsiExec.exe /i C:\setup.msi"] {
+            assert_eq!(msi(other), other);
+        }
     }
     #[test]
     fn the_question_names_what_goes() {

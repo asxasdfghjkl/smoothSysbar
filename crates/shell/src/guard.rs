@@ -3,7 +3,7 @@
 use smooth_platform::{taskbar, util};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::HSTRING;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Threading::*;
@@ -26,48 +26,49 @@ pub fn detach(pid: u32) {
     spawn("--watch", pid);
 }
 
+/// Come back after a crash, but not in circles, and not when somebody ended it on purpose.
+fn again(code: u32, lived: Duration) -> bool {
+    (code == PANIC || code >= 0xC000_0000) && lived > Duration::from_secs(60)
+}
+
 /// The guard itself.
 pub fn watch(pid: u32) {
-    let code = unsafe {
-        let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return taskbar::restore();
-        };
-        // Holds almost nothing in memory while it waits.
-        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
-        let started = util::now();
-        WaitForSingleObject(p, INFINITE);
-        let mut code = 0;
-        let _ = GetExitCodeProcess(p, &mut code);
-        let _ = CloseHandle(p);
-        (code, util::now() - started)
+    // It may have ended before we could look. Then nobody knows how, but the taskbar is still to be put back.
+    let end = unsafe {
+        OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok().map(|p| {
+            // Holds almost nothing in memory while it waits.
+            let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+            let since = Instant::now();
+            WaitForSingleObject(p, INFINITE);
+            let mut code = 0;
+            let _ = GetExitCodeProcess(p, &mut code);
+            let _ = CloseHandle(p);
+            (code, since.elapsed())
+        })
     };
-    // The next copy may be there already. It looks after the taskbar itself.
-    if !running() {
-        taskbar::restore();
-    }
-    let second = Duration::from_secs(1);
-    std::thread::sleep(second * 2);
-    taskbar::settle();
-    // Come back after a crash, but not in circles, and not when somebody ended it on purpose.
-    let (code, lived) = code;
-    if (code == PANIC || code >= 0xC000_0000) && lived > 60 {
+    // The next copy may be there already, or come at any time. It looks after the taskbar itself.
+    let put_back = || {
+        if !running() {
+            taskbar::restore();
+        }
+        std::thread::sleep(Duration::from_secs(2));
+        if !running() {
+            taskbar::settle();
+        }
+    };
+    put_back();
+    if end.is_some_and(|(code, lived)| again(code, lived)) && !running() {
         if let Ok(exe) = std::env::current_exe() {
             let _ = Command::new(exe).spawn();
         }
         return;
     }
-    // Explorer itself may be down, or just starting. Wait until there is a taskbar to give back,
-    // unless another copy has taken over.
-    for _ in 0..600 {
+    // Explorer itself may be down, or just starting. Wait until there is a taskbar to give back.
+    for _ in 0..300 {
         if !taskbar::hidden() || running() {
             break;
         }
-        std::thread::sleep(second);
-        taskbar::restore();
-        if !taskbar::hidden() {
-            std::thread::sleep(second * 2);
-            taskbar::settle();
-        }
+        put_back();
     }
 }
 
@@ -98,5 +99,18 @@ pub fn ended(pid: u32, time: Duration) -> bool {
         let gone = WaitForSingleObject(p, time.as_millis() as u32) == WAIT_OBJECT_0;
         let _ = CloseHandle(p);
         gone
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_crash_that_did_not_come_at_once_is_followed_by_a_new_start() {
+        let (soon, late) = (Duration::from_secs(5), Duration::from_secs(300));
+        assert!(again(PANIC, late) && again(0xC000_0005, late));
+        assert!(!again(PANIC, soon) && !again(0xC000_0005, soon));
+        assert!(!again(0, late) && !again(1, late), "ended by somebody");
     }
 }
