@@ -2102,7 +2102,7 @@ impl App {
         let text = format!("{}\n{}", n.title, n.body);
         let again = self.said.0 == text && self.said.1.elapsed() < Duration::from_secs(4);
         self.said = (text, Instant::now());
-        if again || self.told_by_shot(&n.aumid) {
+        if again {
             return;
         }
         // The agents of T3 Code are told about by `agents`, which knows the thread.

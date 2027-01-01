@@ -324,6 +324,14 @@ impl App {
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
                 self.dismiss(id);
+                // The Snipping Tool's own notice opens its editor with the picture it just took.
+                if note.as_ref().is_some_and(|n| n.aumid.starts_with(crate::clips::SNIPPING)) {
+                    let latest = self.st.shot.and_then(|s| self.st.stash.get(s.id)).or_else(|| self.st.stash.items.iter().find(|i| i.picture.is_some_and(|p| p.shot)));
+                    if let Some(path) = latest.and_then(|i| i.face()).map(str::to_string) {
+                        self.draw_on(path);
+                        return;
+                    }
+                }
                 match note {
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
