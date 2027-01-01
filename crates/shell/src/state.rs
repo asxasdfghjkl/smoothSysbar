@@ -73,6 +73,8 @@ pub enum Menu {
     File(String),
     /// The menu of the bar; `Some(island)` when opened on an island.
     Bar(Option<Island>),
+    /// The Win+X menu of Windows, opened by right-clicking the Start button.
+    WinX,
     Power,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
@@ -307,6 +309,8 @@ pub enum Act {
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
+    /// Run a program with arguments, optionally as administrator.
+    Command(String, String, bool),
     Reveal(String),
     Copy(String),
     Town(Town),

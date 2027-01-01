@@ -517,6 +517,13 @@ impl App {
                     util::open(&u);
                 });
             }
+            Act::Command(target, args, admin) => {
+                self.expect();
+                self.close(false);
+                util::thread("open", move || {
+                    util::run(&target, &args, admin);
+                });
+            }
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);

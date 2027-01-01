@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, StartScreen, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::lock::Machine;
@@ -1817,10 +1817,17 @@ impl App {
     pub fn panel(&self) -> Option<&What> {
         self.shown.panel.as_ref().map(|p| &p.what)
     }
-    /// The screen to open a keyboard-called panel on: the active window's, else the pointer's.
+    /// The screen to open the keyboard-called Start menu on, as chosen in General settings.
     pub fn start_monitor(&self) -> isize {
-        let active = self.st.wins.iter().find(|w| w.hwnd == self.st.active).map(|w| w.monitor);
-        active.filter(|m| self.screens.iter().any(|s| s.m.id == *m)).unwrap_or_else(|| self.here())
+        let exists = |m: isize| self.screens.iter().any(|s| s.m.id == m);
+        match self.st.cfg.general.start_screen {
+            StartScreen::Primary => Some(self.st.main).filter(|m| exists(*m)).unwrap_or_else(|| self.here()),
+            StartScreen::Active => {
+                let active = self.st.wins.iter().find(|w| w.hwnd == self.st.active).map(|w| w.monitor);
+                active.filter(|m| exists(*m)).unwrap_or_else(|| self.here())
+            }
+            StartScreen::Mouse => self.here(),
+        }
     }
     /// The screen to open something on when nobody said which.
     pub fn here(&self) -> isize {

@@ -96,6 +96,10 @@ choice!(
     StartAlign { Center, Left }
 );
 choice!(
+    /// Which screen the Start menu opens on when called with the keyboard.
+    StartScreen { Primary, Active, Mouse }
+);
+choice!(
     /// Which GPU memory figure is shown when GPU memory display is on.
     VramShow { Used, Total, UsedTotal }
 );
@@ -231,6 +235,8 @@ pub struct General {
     pub media_keys: bool,
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
+    /// Which screen the Win key opens Start on when there is more than one.
+    pub start_screen: StartScreen,
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
@@ -778,6 +784,7 @@ impl Default for General {
             alt_tab: true,
             media_keys: true,
             clips_key: true,
+            start_screen: StartScreen::Active,
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
@@ -1344,6 +1351,14 @@ mod tests {
         c.battery.show_profile = false;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         assert!(Config::default().battery.show_profile);
+    }
+    #[test]
+    fn start_screen_defaults_to_the_active_window_and_round_trips() {
+        let c = Config::default();
+        assert_eq!(c.general.start_screen, crate::config::StartScreen::Active);
+        assert_eq!(Config::parse("[general]\nstart_screen = \"primary\"\n").general.start_screen, crate::config::StartScreen::Primary);
+        assert_eq!(Config::parse("[general]\nstart_screen = \"mouse\"\n").general.start_screen, crate::config::StartScreen::Mouse);
+        assert!(toml::to_string_pretty(&c).unwrap().contains("start_screen = \"active\""));
     }
     #[test]
     fn start_alignment_is_saved_with_the_profile_and_migrates_the_old_global_value() {

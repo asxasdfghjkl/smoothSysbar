@@ -113,6 +113,32 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             ]);
             v
         }
+        Menu::WinX => vec![
+            i(g::APPS, tr("Installed apps"), Act::Url("ms-settings:appsfeatures".into())),
+            i(g::BATTERY[0], tr("Mobility Center"), Act::Url("mblctr.exe".into())),
+            i(g::POWER, tr("Power Options"), Act::Url("powercfg.cpl".into())),
+            i(g::FILE, tr("Event Viewer"), Act::Url("eventvwr.msc".into())),
+            i(g::INFO, tr("System"), Act::Url("ms-settings:about".into())),
+            i(g::CPU, tr("Device Manager"), Act::Url("devmgmt.msc".into())),
+            i(g::NETWORK, tr("Network Connections"), Act::Url("ncpa.cpl".into())),
+            i(g::DISK, tr("Disk Management"), Act::Url("diskmgmt.msc".into())),
+            i(g::SETTINGS, tr("Computer Management"), Act::Url("compmgmt.msc".into())),
+            i(g::CODE, tr("Terminal"), Act::Command("wt.exe".into(), String::new(), false)),
+            i(g::SHIELD, tr("Terminal (Admin)"), Act::Command("wt.exe".into(), String::new(), true)),
+            i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
+            i(g::SETTINGS, tr("Settings"), Act::Url("ms-settings:".into())),
+            i(g::FOLDER, tr("File Explorer"), Act::Command("explorer.exe".into(), String::new(), false)),
+            i(g::SEARCH, tr("Search"), Act::Open(What::Start)),
+            i(g::PLAY, tr("Run"), Act::Command("explorer.exe".into(), "shell:::{2559a1f3-21d7-11d4-bdaf-00c04f60b9f0}".into(), false)),
+            None,
+            i(g::SCREEN, tr("Desktop"), Act::Command("explorer.exe".into(), "shell:::{3080F90D-D7AD-11D9-BD98-0000947B0257}".into(), false)),
+            None,
+            i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
+            i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
+            i(g::SIGN_OUT, tr("Sign out"), Act::Session(Session::SignOut)),
+            i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
+            i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
+        ],
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
