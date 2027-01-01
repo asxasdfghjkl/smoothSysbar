@@ -71,8 +71,6 @@ pub enum Tick {
     Calendars,
     Github,
     Limits,
-    /// Ask Battery Hub for its devices.
-    BatteryHub,
     Agents,
     /// Is there a new version?
     Update,
@@ -369,11 +367,12 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
+        jobs::battery_watch(&a.link);
         a.refresh_apps();
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::BatteryHub, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
@@ -789,16 +788,6 @@ impl App {
                 jobs::limits(&self.link, &merged);
                 let ai_on_bar = self.st.cfg.bar.order.contains(&Island::Ai) || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).order.contains(&Island::Ai));
                 self.after(Tick::Limits, if ai_on_bar { 60_000 } else { 600_000 });
-            }
-            Tick::BatteryHub => {
-                let panel = self.shown.panel.as_ref().map(|p| &p.what);
-                let widget = matches!(panel, Some(What::Widget(Island::Battery)));
-                let settings = matches!(panel, Some(What::Settings(Page::Battery)));
-                let on_bar = self.st.cfg.bar.order.contains(&Island::Battery) || self.st.displays.iter().any(|d| self.st.cfg.bar_for(&d.key).order.contains(&Island::Battery));
-                if widget || settings || on_bar {
-                    jobs::battery_hub(&self.link, false);
-                    self.after(Tick::BatteryHub, if widget { 2000 } else { 5000 });
-                }
             }
             Tick::Agents if self.st.alerts_at(self.st.main).agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
@@ -1956,10 +1945,7 @@ impl App {
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
-            What::Widget(Island::Battery) => {
-                jobs::battery_hub(&self.link, true);
-                self.after(Tick::BatteryHub, 2000);
-            }
+            What::Widget(Island::Battery) => jobs::battery_hub(&self.link, true),
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();
@@ -1986,7 +1972,6 @@ impl App {
                 if matches!(w, What::Settings(Page::Battery)) {
                     self.st.seed_device_drafts(monitor);
                     jobs::battery_hub(&self.link, false);
-                    self.after(Tick::BatteryHub, 5000);
                 }
                 if matches!(w, What::Settings(Page::DynamicLock)) {
                     self.st.phone_scanned = false;
@@ -2490,8 +2475,8 @@ impl App {
             self.after(Tick::Restyle, 0);
         }
         let hub_on_bar = now.bar.order.contains(&Island::Battery) || keys.iter().any(|k| now.bar_for(k).order.contains(&Island::Battery));
-        if hub_on_bar && !self.waiting(Tick::BatteryHub) {
-            self.after(Tick::BatteryHub, 0);
+        if hub_on_bar && self.st.hub.is_none() {
+            jobs::battery_hub(&self.link, false);
         }
         if was.lock != now.lock {
             self.sync_phone();

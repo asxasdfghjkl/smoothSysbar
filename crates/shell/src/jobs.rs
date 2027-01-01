@@ -464,6 +464,29 @@ pub fn battery_hub(link: &Link, refresh: bool) {
         link.send(Msg::BatteryHub(state));
     });
 }
+/// Keeps a subscription to Battery Hub open and forwards each pushed snapshot. Reconnects with
+/// backoff while Battery Hub is not running or after it exits.
+pub fn battery_watch(link: &Link) {
+    let link = link.clone();
+    thread("battery watch", move || {
+        let mut delay = Duration::from_millis(500);
+        loop {
+            let began = Instant::now();
+            let opened = os::battery_hub::subscribe(|text| {
+                if let Some(snapshot) = smooth_core::battery::parse(&text) {
+                    link.send(Msg::BatteryHub(Some(snapshot)));
+                }
+            });
+            link.send(Msg::BatteryHub(None));
+            if opened && began.elapsed() >= Duration::from_secs(1) {
+                delay = Duration::from_millis(500);
+            } else {
+                delay = (delay * 2).min(Duration::from_secs(10));
+            }
+            std::thread::sleep(delay);
+        }
+    });
+}
 
 /// Paired classic Bluetooth devices, for choosing the phone the dynamic lock watches.
 pub fn phone_devices(link: &Link) {

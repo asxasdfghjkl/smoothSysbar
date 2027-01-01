@@ -3,6 +3,8 @@
 //! Battery Hub serves `\\.\pipe\BatteryHub.State` (current user only): one JSON line in,
 //! one JSON line out, always answered from its in-memory snapshot. When it is not running
 //! the pipe cannot be opened. `refresh` wakes its poll threads before the reply.
+//! A `subscribe` connection stays open and receives a JSON line for the current snapshot
+//! and for each later change.
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::FileSystem::*;
@@ -22,6 +24,47 @@ pub fn state(refresh: bool) -> Option<String> {
         let out = exchange(h, request);
         let _ = CloseHandle(h);
         out
+    }
+}
+
+/// Subscribes to Battery Hub's snapshots until the connection closes or Battery Hub exits.
+/// Returns `true` when the connection was opened (even if it closed later); `false` when
+/// Battery Hub is not running or refused the request. Each complete line is passed to
+/// `on_line` as trimmed JSON text without the trailing newline.
+pub fn subscribe(mut on_line: impl FnMut(String)) -> bool {
+    let request = b"{\"cmd\":\"subscribe\"}\n";
+    unsafe {
+        let Ok(h) = CreateFileW(&HSTRING::from(PIPE), GENERIC_READ.0 | GENERIC_WRITE.0, FILE_SHARE_MODE(0), None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None) else {
+            return false;
+        };
+        let mut n = 0u32;
+        if WriteFile(h, Some(request), Some(&mut n), None).is_err() || n as usize != request.len() {
+            let _ = CloseHandle(h);
+            return false;
+        }
+        let mut buf = [0u8; 4096];
+        let mut line = Vec::new();
+        loop {
+            let mut n = 0u32;
+            if ReadFile(h, Some(&mut buf), Some(&mut n), None).is_err() || n == 0 {
+                break;
+            }
+            for &b in &buf[..n as usize] {
+                if b == b'\n' {
+                    if let Ok(text) = std::str::from_utf8(&line) {
+                        let text = text.trim();
+                        if !text.is_empty() {
+                            on_line(text.to_string());
+                        }
+                    }
+                    line.clear();
+                } else if line.len() < MAX_REPLY {
+                    line.push(b);
+                }
+            }
+        }
+        let _ = CloseHandle(h);
+        true
     }
 }
 
