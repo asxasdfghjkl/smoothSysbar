@@ -655,7 +655,7 @@ pub struct BatteryCfg {
     pub hide_names: bool,
     /// Stack several devices over two rows of smaller text; one device keeps its normal look.
     pub compact: bool,
-    /// Show the device's active configuration/profile name on the bar after its name.
+    /// Show the device's active configuration/profile name on the bar after its percentage.
     pub show_profile: bool,
     /// Battery Hub's executable, for opening it. Empty uses the path Battery Hub saved.
     pub exe: String,

@@ -968,8 +968,8 @@ fn rows(l: &mut List, p: Page) {
                     ],
                 );
                 l.switch(tr("Compact two lines"), tr("Smaller text in two rows when several devices are shown"), battery.compact, battery_act(&screen, |b| b.compact ^= true));
-                l.switch(tr("Show device names"), tr("Off shows only the icon and the percentage"), !battery.hide_names, battery_act(&screen, |b| b.hide_names ^= true));
-                l.switch(tr("Show device profile"), tr("Shows the active configuration name after the device name"), battery.show_profile, battery_act(&screen, |b| b.show_profile ^= true));
+                l.switch(tr("Show device names"), tr("Off hides only the device name"), !battery.hide_names, battery_act(&screen, |b| b.hide_names ^= true));
+                l.switch(tr("Show device profile"), tr("Shows the active configuration name after the percentage"), battery.show_profile, battery_act(&screen, |b| b.show_profile ^= true));
             }
             if panel {
                 l.section("Battery Hub");

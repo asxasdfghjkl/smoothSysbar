@@ -254,15 +254,15 @@ fn battery_compact(f: &mut Flow, devices: &[&smooth_core::battery::Device], batt
         let mut w = ICON;
         if !battery.hide_names && !name.is_empty() {
             w += 4.0 + run_w(sh, name, 11.5, 600);
-            if battery.show_profile && !d.config.is_empty() {
-                w += 3.0 + run_w(sh, "·", 10.5, 400) + 3.0 + run_w(sh, &d.config, 10.5, 400);
-            }
         }
         if d.charging {
             w += 2.0 + 9.0;
         }
         let pct = format!("{}%", d.reading().unwrap_or(0));
         w += 4.0 + run_w(sh, &pct, 11.5, 600).max(run_w(sh, "100%", 11.5, 600));
+        if battery.show_profile && !d.config.is_empty() {
+            w += 3.0 + run_w(sh, "·", 10.5, 400) + 3.0 + run_w(sh, &d.config, 10.5, 400);
+        }
         w
     };
     let split = devices.len().div_ceil(2);
@@ -291,15 +291,6 @@ fn battery_compact(f: &mut Flow, devices: &[&smooth_core::battery::Device], batt
                     let nw = run_w(sh, name, 11.5, 600);
                     ui.text(name, rect(rx, y, nw, 17.0), 11.5, 600, col);
                     rx += nw;
-                    if battery.show_profile && !d.config.is_empty() {
-                        rx += 3.0;
-                        let dw = run_w(sh, "·", 10.5, 400);
-                        ui.text("·", rect(rx, y, dw, 17.0), 10.5, 400, c.faint);
-                        rx += dw + 3.0;
-                        let cw = run_w(sh, &d.config, 10.5, 400);
-                        ui.text(&d.config, rect(rx, y, cw, 17.0), 10.5, 400, c.dim);
-                        rx += cw;
-                    }
                 }
                 if d.charging {
                     rx += 2.0;
@@ -310,6 +301,15 @@ fn battery_compact(f: &mut Flow, devices: &[&smooth_core::battery::Device], batt
                 let pct = format!("{}%", level.unwrap_or(0));
                 let pw = run_w(sh, &pct, 11.5, 600).max(run_w(sh, "100%", 11.5, 600));
                 ui.text(&pct, rect(rx, y, pw, 17.0), 11.5, 600, col);
+                rx += pw;
+                if battery.show_profile && !d.config.is_empty() {
+                    rx += 3.0;
+                    let dw = run_w(sh, "·", 10.5, 400);
+                    ui.text("·", rect(rx, y, dw, 17.0), 10.5, 400, c.faint);
+                    rx += dw + 3.0;
+                    let cw = run_w(sh, &d.config, 10.5, 400);
+                    ui.text(&d.config, rect(rx, y, cw, 17.0), 10.5, 400, c.dim);
+                }
                 x += iw + GAP;
             }
         }
@@ -1015,12 +1015,6 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                     f.gap(if battery.hide_names || name.is_empty() { 5.0 } else { 6.0 });
                     if !battery.hide_names && !name.is_empty() {
                         f.text(name, 13.0, 600, col);
-                        if battery.show_profile && !d.config.is_empty() {
-                            f.gap(5.0);
-                            f.text("·", 12.0, 400, c.faint);
-                            f.gap(5.0);
-                            f.text(&d.config, 12.0, 400, c.dim);
-                        }
                         f.gap(6.0);
                     }
                     if d.charging {
@@ -1028,6 +1022,12 @@ fn island(f: &mut Flow, st: &State, bar: &Bar, ctx: Ctx, i: Island) {
                         f.gap(4.0);
                     }
                     f.sized(&format!("{}%", level.unwrap_or(0)), "100%", 13.0, 600, col);
+                    if battery.show_profile && !d.config.is_empty() {
+                        f.gap(5.0);
+                        f.text("·", 12.0, 400, c.faint);
+                        f.gap(5.0);
+                        f.text(&d.config, 12.0, 400, c.dim);
+                    }
                 }
             }
         }
@@ -1438,10 +1438,47 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     #[test]
     fn codes_are_split_in_half() {
         assert_eq!(super::spaced("482913"), "482 913");
         assert_eq!(super::spaced("1234"), "1234");
         assert_eq!(super::spaced("AB-12-CD"), "AB-12-CD");
+    }
+    #[test]
+    fn battery_profile_width_does_not_depend_on_device_names() {
+        use smooth_compose::Gfx;
+        use smooth_core::battery::{Device, Snapshot};
+        let look = || smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, chinese: false, accent: None };
+        let device = |id: &str, config: &str| Device {
+            id: id.into(),
+            name: "Mouse".into(),
+            level: Some(80),
+            charging: false,
+            online: true,
+            kind: "mouse".into(),
+            source: "test".into(),
+            connection: "wired".into(),
+            approx: String::new(),
+            updated_at: 0,
+            low_battery: 20,
+            config: config.into(),
+        };
+        let width = |hide_names: bool, compact: bool, config: &str| {
+            let mut st = State::new(Default::default(), look());
+            st.cfg.battery.hide_names = hide_names;
+            st.cfg.battery.show_profile = true;
+            st.cfg.battery.all_on_bar = true;
+            st.cfg.battery.compact = compact;
+            st.hub = Some(Snapshot { version: 1, generated_at: 0, devices: vec![device("a", config), device("b", config)] });
+            let sh = Gfx::fonts().unwrap();
+            let ctx = Ctx { apps: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+            size(&st, &st.cfg.bar, &sh, ctx, Island::Battery).0
+        };
+        for compact in [false, true] {
+            for hide_names in [false, true] {
+                assert!(width(hide_names, compact, "Work") > width(hide_names, compact, ""), "compact={compact} hide_names={hide_names}");
+            }
+        }
     }
 }
