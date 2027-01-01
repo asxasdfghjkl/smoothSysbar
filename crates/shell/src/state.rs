@@ -279,6 +279,10 @@ pub enum Act {
     /// Add a notification filter from the three fields.
     AddNotifyFilter,
     NoteOpen(u32),
+    /// Open an older version of the notification with this id.
+    NoteOpenOld(u32, usize),
+    /// Show or hide the older versions of the notification with this id.
+    NoteHistory(u32),
     /// Show a thread of T3 Code.
     Agent(String),
     NoteDismiss(u32),
@@ -540,6 +544,10 @@ pub struct State {
     pub top: Vec<os::stats::Process>,
 
     pub notes: Vec<os::notify::Note>,
+    /// Older versions of notifications that Windows replaced, newest first.
+    pub note_history: HashMap<os::notify::Key, Vec<os::notify::Note>>,
+    /// Groups whose older versions are shown.
+    pub note_open: HashSet<os::notify::Key>,
     pub notes_denied: bool,
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
@@ -664,6 +672,8 @@ impl State {
             traffic: Default::default(),
             top: vec![],
             notes: vec![],
+            note_history: HashMap::new(),
+            note_open: HashSet::new(),
             notes_denied: false,
             toast: None,
             code: None,

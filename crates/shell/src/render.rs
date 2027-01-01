@@ -90,8 +90,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.month = true;
             What::Time
         }
-        "notes" | "stash" => {
+        "notes" | "notes-old" | "stash" => {
             st.tab = if name == "stash" { Tab::Stash } else { Tab::Overview };
+            if name == "notes-old" {
+                st.note_open = st.note_history.keys().cloned().collect();
+            }
             What::Home
         }
         "start" => What::Start,
@@ -675,11 +678,19 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         at: utc - ago,
         face: None,
         link: None,
+        tag: String::new(),
+        group: String::new(),
     };
     st.notes = vec![
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),
         note(2, "Calendar", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Design review", "Starts in 15 minutes in the small room", 3000),
     ];
+    st.notes[0].group = "team".into();
+    st.notes[0].tag = "thread".into();
+    if let Some(k) = st.notes[0].key() {
+        st.note_history
+            .insert(k, vec![note(11, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow?", 300), note(10, "Mail", "MSEdge", "Olek Kowal", "I found the prints you asked about.", 420)]);
+    }
     st.code = Some(Code { digits: "482913".into(), from: "Messages".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
     for (t, k) in [
         (500, StashKind::Text("https://www.rust-lang.org/learn".into())),

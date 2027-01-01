@@ -202,6 +202,8 @@ pub struct App {
     said: (String, Instant),
     /// Everything Windows shared, before the filters of the main screen.
     pub notes_all: Vec<notify::Note>,
+    /// Older versions of notifications that Windows replaced, newest first.
+    pub note_history: HashMap<notify::Key, Vec<notify::Note>>,
     /// How many times in a row the screens could not be set up.
     failed: u32,
     pub tray_click: Option<(usize, Instant)>,
@@ -339,6 +341,7 @@ impl App {
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             notes_all: vec![],
+            note_history: HashMap::new(),
             failed: 0,
             tray_click: None,
             lock_click: None,
@@ -2052,10 +2055,10 @@ impl App {
             notify::Event::Denied => self.st.notes_denied = true,
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
+                keep_history(&self.notes_all, &v, &mut self.note_history);
                 self.notes_all = v;
-                let filters = smooth_core::notify_filter::Filters::new(&self.st.alerts_at(self.st.main).filters);
-                self.st.notes = self.notes_all.iter().filter(|n| !filters.hits(&n.app, &n.aumid, &n.title, &n.body)).cloned().collect();
-                self.prune_faces();
+                self.st.note_open.retain(|k| self.notes_all.iter().any(|n| n.key().as_ref() == Some(k)));
+                self.apply_note_filters();
                 let muted = self.st.alerts_at(self.st.main).muted.clone();
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !muted.contains(&n.aumid)).cloned().collect();
                 for n in fresh.into_iter().rev() {
@@ -2065,6 +2068,21 @@ impl App {
         }
         self.dirty |= topic::NOTES;
     }
+    /// Keep the notifications and their older versions that the filters let through.
+    fn apply_note_filters(&mut self) {
+        let filters = smooth_core::notify_filter::Filters::new(&self.st.alerts_at(self.st.main).filters);
+        let hidden = |n: &notify::Note| filters.hits(&n.app, &n.aumid, &n.title, &n.body);
+        self.st.notes = self.notes_all.iter().filter(|n| !hidden(n)).cloned().collect();
+        self.st.note_history = self
+            .note_history
+            .iter()
+            .filter_map(|(k, versions)| {
+                let kept: Vec<_> = versions.iter().filter(|n| !hidden(n)).cloned().collect();
+                (!kept.is_empty()).then(|| (k.clone(), kept))
+            })
+            .collect();
+        self.prune_faces();
+    }
     /// Forget pictures of notifications that are no longer listed.
     fn prune_faces(&mut self) {
         let notes = &self.st.notes;
@@ -2072,12 +2090,11 @@ impl App {
     }
     /// Apply the notification filters after they changed: hidden ones come back or go at once, without a toast.
     pub fn refilter_notes(&mut self) {
+        self.apply_note_filters();
         let filters = smooth_core::notify_filter::Filters::new(&self.st.alerts_at(self.st.main).filters);
-        self.st.notes = self.notes_all.iter().filter(|n| !filters.hits(&n.app, &n.aumid, &n.title, &n.body)).cloned().collect();
         if self.st.toast.as_ref().is_some_and(|t| t.note.id != 0 && filters.hits(&t.note.app, &t.note.aumid, &t.note.title, &t.note.body)) {
             self.st.toast = None;
         }
-        self.prune_faces();
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
@@ -2119,7 +2136,18 @@ impl App {
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        let n = notify::Note {
+            id: 0,
+            app: smooth_core::APP.into(),
+            aumid: String::new(),
+            title: title.into(),
+            body: body.into(),
+            at: util::now(),
+            face: None,
+            link: None,
+            tag: String::new(),
+            group: String::new(),
+        };
         let secs = self.st.alerts_at(self.st.main).seconds as u64;
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(secs), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
@@ -2204,7 +2232,7 @@ impl App {
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.alerts_at(self.st.main).muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, tag: String::new(), group: String::new() });
                 }
             }
         }
@@ -2536,6 +2564,19 @@ impl App {
     }
 }
 
+/// Put notifications that Windows replaced with a newer one of the same group and tag into the
+/// history of that group, newest first, and drop groups that are no longer there.
+fn keep_history(old: &[notify::Note], now: &[notify::Note], history: &mut HashMap<notify::Key, Vec<notify::Note>>) {
+    history.retain(|k, _| now.iter().any(|n| n.key().as_ref() == Some(k)));
+    for before in old {
+        let Some(k) = before.key() else { continue };
+        let Some(after) = now.iter().find(|n| n.key().as_ref() == Some(&k)) else { continue };
+        if after != before {
+            history.entry(k).or_default().insert(0, before.clone());
+        }
+    }
+}
+
 /// Start the interface and stay in it until the end.
 pub fn start(run: Run) -> Result<()> {
     unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? };
@@ -2546,4 +2587,37 @@ pub fn start(run: Run) -> Result<()> {
     unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
     App::new(run)?.main_loop();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(id: u32, title: &str, tag: &str, group: &str) -> notify::Note {
+        notify::Note { id, app: "App".into(), aumid: "app.exe".into(), title: title.into(), body: String::new(), at: id as i64, face: None, link: None, tag: tag.into(), group: group.into() }
+    }
+
+    #[test]
+    fn replacements_keep_the_older_versions_newest_first() {
+        let mut history = HashMap::new();
+        let first = vec![note(1, "one", "t", "g")];
+        let second = vec![note(2, "two", "t", "g")];
+        let third = vec![note(3, "three", "t", "g")];
+        keep_history(&first, &second, &mut history);
+        keep_history(&second, &third, &mut history);
+        let key = third[0].key().unwrap();
+        assert_eq!(history[&key].iter().map(|n| n.id).collect::<Vec<_>>(), [2, 1]);
+    }
+
+    #[test]
+    fn untagged_ones_stay_separate_and_gone_groups_lose_their_history() {
+        let mut history = HashMap::new();
+        keep_history(&[note(1, "one", "t", "g")], &[note(2, "two", "t", "g")], &mut history);
+        assert_eq!(history.len(), 1);
+        keep_history(&[note(2, "two", "t", "g"), note(3, "a", "", "")], &[note(2, "two", "t", "g"), note(4, "b", "", "")], &mut history);
+        assert_eq!(history.len(), 1);
+        assert!(history.values().flatten().all(|n| n.id != 3));
+        keep_history(&[note(2, "two", "t", "g"), note(4, "b", "", "")], &[note(5, "other", "x", "y")], &mut history);
+        assert!(history.is_empty());
+    }
 }

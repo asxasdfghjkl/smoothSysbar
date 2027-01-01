@@ -324,25 +324,28 @@ impl App {
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
                 self.dismiss(id);
-                // The Snipping Tool's own notice opens its editor with the picture it just took.
-                if note.as_ref().is_some_and(|n| n.aumid.starts_with(crate::clips::SNIPPING)) {
-                    let latest = self.st.shot.and_then(|s| self.st.stash.get(s.id)).or_else(|| self.st.stash.items.iter().find(|i| i.picture.is_some_and(|p| p.shot)));
-                    if let Some(path) = latest.and_then(|i| i.face()).map(str::to_string) {
-                        self.draw_on(path);
-                        return;
+                self.open_note(note, at);
+            }
+            Act::NoteOpenOld(id, i) => {
+                let note = self.st.notes.iter().find(|n| n.id == id).and_then(|n| n.key()).and_then(|k| self.st.note_history.get(&k)?.get(i).cloned());
+                self.open_note(note, at);
+            }
+            Act::NoteHistory(id) => {
+                if let Some(k) = self.st.notes.iter().find(|n| n.id == id).and_then(|n| n.key()) {
+                    if !self.st.note_open.remove(&k) {
+                        self.st.note_open.insert(k);
                     }
                 }
-                match note {
-                    Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
-                    Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
-                    _ => {}
-                }
+                self.dirty |= topic::NOTES;
             }
             Act::NoteDismiss(id) => self.dismiss(id),
             Act::NotesClear => {
                 let _ = self.to.notes.send(notify::Cmd::Clear);
                 self.st.notes.clear();
+                self.st.note_history.clear();
+                self.st.note_open.clear();
                 self.notes_all.clear();
+                self.note_history.clear();
                 self.st.toast = None;
                 self.dirty |= topic::NOTES;
             }
@@ -692,6 +695,22 @@ impl App {
             }
         }
     }
+    /// Open what a notification points at.
+    fn open_note(&mut self, note: Option<notify::Note>, at: At) {
+        // The Snipping Tool's own notice opens its editor with the picture it just took.
+        if note.as_ref().is_some_and(|n| n.aumid.starts_with(crate::clips::SNIPPING)) {
+            let latest = self.st.shot.and_then(|s| self.st.stash.get(s.id)).or_else(|| self.st.stash.items.iter().find(|i| i.picture.is_some_and(|p| p.shot)));
+            if let Some(path) = latest.and_then(|i| i.face()).map(str::to_string) {
+                self.draw_on(path);
+                return;
+            }
+        }
+        match note {
+            Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
+            Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
+            _ => {}
+        }
+    }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
     fn show(&mut self, id: &str) {
         // On whatever screen it is.
@@ -721,9 +740,15 @@ impl App {
     }
     fn dismiss(&mut self, id: u32) {
         if id != 0 {
+            let key = self.notes_all.iter().chain(self.st.notes.iter()).find(|n| n.id == id).and_then(|n| n.key());
             let _ = self.to.notes.send(notify::Cmd::Remove(id));
             self.st.notes.retain(|n| n.id != id);
             self.notes_all.retain(|n| n.id != id);
+            if let Some(k) = key {
+                self.note_history.remove(&k);
+                self.st.note_history.remove(&k);
+                self.st.note_open.remove(&k);
+            }
         }
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
             self.st.toast = None;

@@ -23,6 +23,22 @@ pub struct Note {
     pub face: Option<Face>,
     /// Where a click leads, when the notification says so itself.
     pub link: Option<String>,
+    /// Windows replaces an older notification with the same app, group and tag.
+    pub tag: String,
+    pub group: String,
+}
+/// What makes two notifications the same one to Windows.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Key {
+    pub aumid: String,
+    pub group: String,
+    pub tag: String,
+}
+impl Note {
+    /// The identity Windows uses for replacements. Notifications without a tag or group each stand alone.
+    pub fn key(&self) -> Option<Key> {
+        (!self.tag.is_empty() || !self.group.is_empty()).then(|| Key { aumid: self.aumid.clone(), group: self.group.clone(), tag: self.tag.clone() })
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -43,12 +59,12 @@ pub enum Cmd {
 /// out the pictures. `None` when the list cannot be read or looks different than expected. `known` are those
 /// from the last time.
 fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
-    const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
+    const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime, n.Tag, n.[Group] FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
     let dir = std::env::var_os("LOCALAPPDATA")?;
     let db = Db::open(&Path::new(&dir).join(r"Microsoft\Windows\Notifications\wpndatabase.db"))?;
     let mut out = vec![];
     for id in ids {
-        let Some([xml, sender, at]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 3]>::try_from(r).ok()) else { continue };
+        let Some([xml, sender, at, tag, group]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 5]>::try_from(r).ok()) else { continue };
         let mut lines = lines(&xml);
         let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
         out.push(Note {
@@ -60,6 +76,8 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
             face: face(&xml),
             link: link(&xml),
+            tag,
+            group,
         });
     }
     Some(out)
@@ -87,6 +105,8 @@ fn ask(n: &UserNotification) -> Result<Note> {
         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
         face: None,
         link: None,
+        tag: String::new(),
+        group: String::new(),
     })
 }
 

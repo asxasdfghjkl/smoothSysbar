@@ -8,6 +8,7 @@ use smooth_core::date::countdown;
 use smooth_core::i18n::tr;
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
+use smooth_platform::notify::Note;
 
 const W: f32 = 760.0;
 const PAD: f32 = 18.0;
@@ -16,6 +17,8 @@ const GAP: f32 = 16.0;
 const COL_HEAD: f32 = 28.0;
 const EMPTY_TODO: f32 = 96.0;
 const EMPTY_NOTES: f32 = 118.0;
+const NOTE_ROW: f32 = 62.0;
+const OLD_ROW: f32 = 54.0;
 
 /// The view on show. Overview always shows to do and notifications side by side; Stash is its own tab.
 fn view(st: &State, home: &Home) -> Option<Tab> {
@@ -49,6 +52,12 @@ fn todo_height(st: &State) -> f32 {
         st.todos.len() as f32 * 36.0
     }
 }
+fn old_notes<'a>(st: &'a State, n: &Note) -> &'a [Note] {
+    n.key().and_then(|k| st.note_history.get(&k)).map_or(&[], Vec::as_slice)
+}
+fn old_open(st: &State, n: &Note) -> bool {
+    n.key().is_some_and(|k| st.note_open.contains(&k))
+}
 fn notes_height(st: &State) -> f32 {
     if st.notes.is_empty() {
         if st.notes_denied {
@@ -57,7 +66,8 @@ fn notes_height(st: &State) -> f32 {
             EMPTY_TODO
         }
     } else {
-        st.notes.len() as f32 * 62.0 + 8.0
+        let rows: f32 = st.notes.iter().map(|n| NOTE_ROW + if old_open(st, n) { old_notes(st, n).len() as f32 * OLD_ROW } else { 0.0 }).sum();
+        rows + 8.0
     }
 }
 fn content_height(st: &State, home: &Home) -> f32 {
@@ -327,17 +337,42 @@ fn notes_body(ui: &mut Ui, a: &mut Rect) {
         return;
     }
     for n in &st.notes {
-        let mut r = a.cut_top(62.0);
-        let hit = rect(r.x, r.y + 1.0, r.w, 60.0);
+        let old = old_notes(st, n);
+        let open = !old.is_empty() && old_open(st, n);
+        let mut r = a.cut_top(NOTE_ROW);
+        let hit = rect(r.x, r.y + 1.0, r.w, NOTE_ROW - 2.0);
         ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
         r.cut_left(8.0);
         ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
         r.cut_left(10.0);
         ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+        if !old.is_empty() {
+            let b = r.cut_right(36.0).center(30.0, 26.0);
+            ui.p.fill(b, 13.0, c.track);
+            ui.p.icon(if open { g::DOWN } else { g::RIGHT }, rect(b.x + 4.0, b.y, 14.0, b.h), 10.0, c.dim);
+            ui.center(&old.len().to_string(), rect(b.x + 17.0, b.y, 16.0, b.h), 11.0, 600, c.dim);
+            let label = format!("{} ({})", tr("Older versions"), old.len());
+            ui.spot(b, &label, 13.0, Act::NoteHistory(n.id)).role = Role::Toggle(open);
+        }
         ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
         ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0, 600, c.text);
         let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
         ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+        if open {
+            let top = a.y;
+            for (i, o) in old.iter().enumerate() {
+                let mut hr = a.cut_top(OLD_ROW);
+                let hit = rect(hr.x + 56.0, hr.y + 1.0, hr.w - 62.0, OLD_ROW - 2.0);
+                ui.spot(hit, &format!("{}: {}. {}", o.app, o.title, o.body), 10.0, Act::NoteOpenOld(n.id, i));
+                hr.cut_left(60.0);
+                hr.cut_right(6.0);
+                ui.right(&ago(st, o.at), rect(hr.right() - 60.0, hr.y + 5.0, 56.0, 16.0), 11.0, 400, c.faint);
+                ui.text(&o.title, rect(hr.x, hr.y + 5.0, hr.w - 64.0, 18.0), 12.0, 600, c.dim);
+                let body = if o.body.is_empty() { o.app.clone() } else { o.body.replace('\n', " ") };
+                ui.p.text(&body, rect(hr.x, hr.y + 22.0, hr.w, 30.0), smooth_compose::TextStyle { size: 11.5, weight: 400, align: Align::Left, color: c.faint, wrap: true });
+            }
+            ui.p.fill(rect(a.x + 49.0, top + 6.0, 1.5, (old.len() as f32 * OLD_ROW - 12.0).max(0.0)), 1.0, c.track);
+        }
     }
 }
 
