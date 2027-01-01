@@ -9,7 +9,7 @@ use crate::uia::Ask;
 use crate::views::start::{group_key, layout, parse_group_key, save_layout, size as start_size, StartSlot};
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Island};
+use smooth_core::config::{Bar, Edge, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
@@ -1419,6 +1419,20 @@ impl App {
 
     // Keys pressed anywhere, from the hook.
 
+    /// Where a keyboard-called Win+X menu opens: by the Start button, or the bar's left end.
+    fn winx_anchor(&self, monitor: isize) -> (f32, f32) {
+        let Some(s) = self.screen(monitor) else { return (8.0, 8.0) };
+        for island in [Island::Apps, Island::Pill] {
+            let Some(f) = s.surface(Slot::Bar(island)) else { continue };
+            if let Some(b) = f.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(What::Start))) {
+                let r = b.r.offset(f.rect.x, f.rect.y);
+                return (r.cx(), r.cy());
+            }
+        }
+        let bar = s.bar_for(&self.st);
+        (8.0, if bar.edge == Edge::Bottom { s.ctx.h - 1.0 } else { 1.0 })
+    }
+
     pub fn key(&mut self, k: keys::Key) {
         use keys::Key;
         let toggle = |a: &mut App, w: What| {
@@ -1445,6 +1459,18 @@ impl App {
                 }
             }
             Key::Search => toggle_start(self),
+            Key::WinX => {
+                if self.shown.menu.as_ref().is_some_and(|p| p.what == What::Menu(Menu::WinX)) {
+                    self.close_menu();
+                } else {
+                    if self.panel().is_some() || self.shown.menu.is_some() {
+                        self.close(false);
+                    }
+                    let m = self.start_monitor();
+                    let (x, y) = self.winx_anchor(m);
+                    self.open_menu(What::Menu(Menu::WinX), m, x, y);
+                }
+            }
             Key::Clips => toggle(self, What::Clips),
             Key::Sound => toggle(self, What::Quick(Quick::Sound)),
             Key::Quick => toggle(self, What::Quick(Quick::Main)),

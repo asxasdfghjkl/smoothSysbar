@@ -18,6 +18,8 @@ pub enum Key {
     Quick,
     Tray,
     Search,
+    /// Win+X: the system menu of the Start button.
+    WinX,
     /// Win+V: what was copied.
     Clips,
     /// Win+Ctrl+V: the volume of each app, and where the sound goes.
@@ -239,6 +241,7 @@ impl Machine {
                     0x42 if !self.shift => Some(Key::Tray),
                     // Win+Shift+S is a screenshot and stays with Windows.
                     0x53 | 0x51 if !self.shift => Some(Key::Search),
+                    0x58 if !self.shift => Some(Key::WinX),
                     _ => None,
                 };
                 if let Some(k) = k {
@@ -429,6 +432,22 @@ mod tests {
         for (on, keys) in [
             (ALL, &[(CTRL, true), (LWIN, true), (VK_LSHIFT.0, true), (V, true), (V, false), (VK_LSHIFT.0, false), (LWIN, false), (CTRL, false)][..]),
             (On { win: false, ..ALL }, &[(CTRL, true), (LWIN, true), (V, true), (V, false), (LWIN, false), (CTRL, false)][..]),
+        ] {
+            assert!(run(&mut Machine::default(), &on, keys).iter().all(|v| *v == Verdict::default()));
+        }
+    }
+    #[test]
+    fn win_x_opens_the_system_menu() {
+        const X: u16 = 0x58;
+        let keys = [(LWIN, true), (X, true), (X, true), (X, false), (LWIN, false)];
+        let v = run(&mut Machine::default(), &ALL, &keys);
+        assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::WinX) });
+        assert_eq!(v[2], Verdict { swallow: true, ..Default::default() }, "holding the key does not repeat");
+        assert_eq!(v[4], Verdict { swallow: false, mask: true, key: None }, "start must not open afterwards");
+        for (on, keys) in [
+            (On { win: false, ..ALL }, &keys[..]),
+            (ALL, &[(LWIN, true), (VK_LSHIFT.0, true), (X, true), (X, false), (VK_LSHIFT.0, false), (LWIN, false)][..]),
+            (ALL, &[(VK_LCONTROL.0, true), (LWIN, true), (X, true), (X, false), (LWIN, false), (VK_LCONTROL.0, false)][..]),
         ] {
             assert!(run(&mut Machine::default(), &on, keys).iter().all(|v| *v == Verdict::default()));
         }
