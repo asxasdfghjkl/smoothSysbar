@@ -769,7 +769,12 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + A", tr("Quick settings")),
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),
+                ("Win + Ctrl + V", tr("Sound: output, microphone and per-app volume")),
+                ("Win + S / Q", tr("Start and search")),
+                ("Ctrl + Esc", tr("Start menu")),
                 ("Alt + Tab", tr("Switch windows")),
+                ("Alt + Shift + Tab", tr("Switch windows backwards")),
+                ("Volume keys", tr("Volume up, down and mute")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),
             ] {

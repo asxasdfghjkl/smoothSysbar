@@ -858,11 +858,15 @@ impl App {
                     self.tray_foreground(false);
                     return;
                 }
-                // Clicking anywhere else closes what is open.
-                if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_))) {
+                // Clicking anywhere else closes what is open; Settings stays until closed by hand.
+                if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_) | What::Settings(_))) {
                     self.close(false);
                 } else if !on {
                     self.close_menu();
+                }
+                if !on && matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) {
+                    // What is typed now goes elsewhere.
+                    self.set_field(None);
                 }
             }
             Ev::Shell(code, h) => self.shell(code, h),

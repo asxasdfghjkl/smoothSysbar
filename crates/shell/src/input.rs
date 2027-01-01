@@ -409,6 +409,10 @@ impl App {
             return;
         }
         let Some((slot, place)) = hit else { return };
+        // Settings stay open next to other programs; a click on them takes the keyboard back.
+        if button == Button::Left && slot == Slot::Sheet && matches!(self.panel(), Some(What::Settings(_))) && wins::foreground() != h {
+            self.keep_open(h);
+        }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -1442,6 +1446,7 @@ impl App {
             }
             Key::Search => toggle_start(self),
             Key::Clips => toggle(self, What::Clips),
+            Key::Sound => toggle(self, What::Quick(Quick::Sound)),
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
             Key::Tray => {
                 self.open(What::Quick(Quick::Main), Some(self.here()), None);

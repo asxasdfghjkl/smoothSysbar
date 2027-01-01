@@ -669,3 +669,7 @@ Unavailable = 無法使用
 Wait until the keyboard and mouse have been quiet this long; Off locks even while in use = 鍵盤與滑鼠必須閒置這麼久才上鎖；關閉則即使正在使用也會上鎖
 Waiting for the computer to be idle = 等待電腦閒置
 Waiting to see the phone before arming = 等待看到手機後才進入待命
+Sound: output, microphone and per-app volume = 音訊：輸出、麥克風與各 App 音量
+Start menu = 開始功能表
+Switch windows backwards = 反向切換視窗
+Volume up, down and mute = 音量增加、減少與靜音
