@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, StartScreen, Theme};
+use smooth_core::config::{Agents, AltTabScreen, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, StartScreen, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::lock::Machine;
@@ -214,6 +214,8 @@ pub struct App {
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
+    /// The screen the open Alt+Tab belongs to.
+    pub switch_at: isize,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
@@ -348,6 +350,7 @@ impl App {
             phone_target: String::new(),
             starting: vec![],
             switch_all: vec![],
+            switch_at: 0,
             pasting: None,
             flight: None,
             shots: Default::default(),
@@ -1716,7 +1719,8 @@ impl App {
                 self.after(Tick::Look, 400);
             }
             let s = &self.screens[n];
-            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
+            let everywhere = matches!(self.st.cfg.general.alt_tab_screen, AltTabScreen::All) && self.panel() == Some(&What::Switcher);
+            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id || everywhere).map(|p| in_the_middle(&p.what));
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
@@ -1820,6 +1824,26 @@ impl App {
             }
             StartScreen::Mouse => self.here(),
         }
+    }
+    /// The screen whose windows Alt+Tab lists; `None` for every screen.
+    pub fn switch_scope(&self) -> Option<isize> {
+        let exists = |m: isize| self.screens.iter().any(|s| s.m.id == m);
+        match self.st.cfg.general.alt_tab_screen {
+            AltTabScreen::All => None,
+            AltTabScreen::Active => {
+                let active = self.st.wins.iter().find(|w| w.hwnd == self.st.active).map(|w| w.monitor);
+                Some(active.filter(|m| exists(*m)).unwrap_or_else(|| self.here()))
+            }
+            AltTabScreen::Mouse => Some(self.here()),
+        }
+    }
+    /// The screen the open Alt+Tab belongs to; with every screen showing it, the active window decides its keys.
+    pub fn switch_home(&self, scope: Option<isize>) -> isize {
+        scope.unwrap_or_else(|| {
+            let exists = |m: isize| self.screens.iter().any(|s| s.m.id == m);
+            let active = self.st.wins.iter().find(|w| w.hwnd == self.st.active).map(|w| w.monitor);
+            active.filter(|m| exists(*m)).unwrap_or_else(|| self.here())
+        })
     }
     /// The screen to open something on when nobody said which.
     pub fn here(&self) -> isize {

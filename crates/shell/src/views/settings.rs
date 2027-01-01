@@ -412,6 +412,11 @@ fn rows(l: &mut List, p: Page) {
                 tr("With more than one screen"),
                 picks!(cfg.general.start_screen, general.start_screen; tr("Main screen only") => StartScreen::Primary, tr("Active (focused)") => StartScreen::Active, tr("Mouse pointer") => StartScreen::Mouse),
             );
+            l.pick(
+                tr("Alt+Tab screen"),
+                tr("Windows shown and where the switcher appears"),
+                picks!(cfg.general.alt_tab_screen, general.alt_tab_screen; tr("All screens") => AltTabScreen::All, tr("Active (focused)") => AltTabScreen::Active, tr("Mouse pointer") => AltTabScreen::Mouse),
+            );
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));

@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Bar, Edge, Home, Island, StartAlign};
+use smooth_core::config::{AltTabScreen, Bar, Edge, Home, Island, StartAlign};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -316,7 +316,9 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let (bar, home) = (self.bar_for(st), self.home_for(st));
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
-        let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
+        let everywhere = matches!(st.cfg.general.alt_tab_screen, AltTabScreen::All) && shown.panel.as_ref().is_some_and(|p| p.what == What::Switcher);
+        let panel = shown.panel.clone().filter(|p| p.monitor == self.m.id || everywhere);
+        let (panel, menu, tip) = (panel, mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(bar, &p.what)?, views::size(st, bar, home, &sh, self.ctx, &p.what)))).filter(|(i, _)| bar.order.contains(i));
         let mut places = layout::islands(st, bar, &sh, &mut self.ctx, grown);
         if self.alone {

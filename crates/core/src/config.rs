@@ -100,6 +100,11 @@ choice!(
     StartScreen { Primary, Active, Mouse }
 );
 choice!(
+    /// Which screen's windows Alt+Tab lists and where the switcher appears.
+    /// `All` lists every window and shows the switcher on every screen.
+    AltTabScreen { All, Active, Mouse }
+);
+choice!(
     /// Which GPU memory figure is shown when GPU memory display is on.
     VramShow { Used, Total, UsedTotal }
 );
@@ -237,6 +242,8 @@ pub struct General {
     pub clips_key: bool,
     /// Which screen the Win key opens Start on when there is more than one.
     pub start_screen: StartScreen,
+    /// Which screen's windows Alt+Tab lists, and where the switcher appears.
+    pub alt_tab_screen: AltTabScreen,
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
@@ -785,6 +792,7 @@ impl Default for General {
             media_keys: true,
             clips_key: true,
             start_screen: StartScreen::Active,
+            alt_tab_screen: AltTabScreen::All,
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
@@ -1359,6 +1367,14 @@ mod tests {
         assert_eq!(Config::parse("[general]\nstart_screen = \"primary\"\n").general.start_screen, crate::config::StartScreen::Primary);
         assert_eq!(Config::parse("[general]\nstart_screen = \"mouse\"\n").general.start_screen, crate::config::StartScreen::Mouse);
         assert!(toml::to_string_pretty(&c).unwrap().contains("start_screen = \"active\""));
+    }
+    #[test]
+    fn alt_tab_screen_defaults_to_all_and_round_trips() {
+        let c = Config::default();
+        assert_eq!(c.general.alt_tab_screen, crate::config::AltTabScreen::All);
+        assert_eq!(Config::parse("[general]\nalt_tab_screen = \"active\"\n").general.alt_tab_screen, crate::config::AltTabScreen::Active);
+        assert_eq!(Config::parse("[general]\nalt_tab_screen = \"mouse\"\n").general.alt_tab_screen, crate::config::AltTabScreen::Mouse);
+        assert!(toml::to_string_pretty(&c).unwrap().contains("alt_tab_screen = \"all\""));
     }
     #[test]
     fn start_alignment_is_saved_with_the_profile_and_migrates_the_old_global_value() {

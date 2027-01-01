@@ -1496,7 +1496,9 @@ impl App {
             Key::Switch(back) => {
                 if self.st.switch.is_empty() {
                     self.windows();
-                    self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
+                    let scope = self.switch_scope();
+                    self.switch_at = self.switch_home(scope);
+                    self.switch_all = self.st.wins.iter().filter(|w| scope.is_none_or(|m| w.monitor == m)).map(|w| w.hwnd).collect();
                     self.st.switch = self.switch_all.clone();
                     self.st.selected = 0;
                     self.st.drafts.remove(&Field::Filter);
@@ -1535,7 +1537,7 @@ impl App {
     }
     pub fn open_switcher(&mut self) {
         if keys::SWITCHING.load(Relaxed) && !self.switch_all.is_empty() {
-            self.open(What::Switcher, Some(self.here()), None);
+            self.open(What::Switcher, Some(self.switch_at), None);
         }
     }
     pub fn end_switch(&mut self) {
